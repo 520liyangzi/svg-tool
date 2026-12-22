@@ -87,6 +87,7 @@
     <section class="panel" id="livePanel">
       <div class="row heading">
         <h2><svg><use href="#ico-code"/></svg>HTML 交互</h2>
+        <small id="compatStatus" role="status"></small>
         <button class="plain push" id="tplBtn">上传模板</button>
         <button id="refresh" class="square" title="重新渲染" aria-label="重新渲染" disabled><svg><use href="#ico-reset"/></svg></button>
         <button id="downloadLive" class="square" title="下载已填充数据的 HTML" aria-label="下载交互 HTML" disabled><svg><use href="#ico-save"/></svg></button>
@@ -102,7 +103,8 @@
       </div>
       <div class="row panelFoot">
         <small id="templateInfo" class="ellipsis">仅加载可信、资源已内嵌的模板</small>
-        <select id="mode" class="push" title="占位符替换方式" aria-label="占位符替换方式">
+        <label class="push" title="只处理交互预览和下载的 HTML 副本，保留原始 SVG 和 JSON"><input id="compat" type="checkbox" autocomplete="off">兼容 data-info</label>
+        <select id="mode" title="占位符替换方式" aria-label="占位符替换方式">
            <option value="auto">自动转义</option><option value="literal">原样替换</option>
         </select>
         <button id="unsetTpl" class="plain" hidden>移除</button>
@@ -195,7 +197,8 @@
     <p>默认右侧仍接收完整数组。勾选“HTML 只看本组”后，模板和交互 HTML 下载只使用当前图片的分组副本，不修改原始数据。依赖上层事件或其他组的交互请在全图验证。A / B 对比始终使用两张完整 SVG。</p>
     <h3>验证交互</h3>
     <p>右侧上传自包含的 HTML，或将模板放到 <code>templates/topology.html</code> 后刷新页面，模板在 A、B 两组间共用。页面将全部数据填入 <code>${topoData}</code>。推荐在脚本里写 <code>const data = ${topoData}</code>。若前台模板要求直接插入 JSON 原文，请切换为“原样替换”。</p>
-    <p>只在本机解析。模板中的脚本会在隔离的框架中运行，请使用来源可信的模板。依赖外部资源、浏览器存储或父窗口的模板可能无法正常工作。下载的交互 HTML 包含原始数据和模板代码。</p>
+    <p>勾选“兼容 data-info”可让交互预览和下载的 HTML 使用恢复后的事件数据。默认关闭，不修改原图、输入 JSON 或历史记录。计数覆盖传入模板的所有图片，未恢复的属性保留原值。</p>
+    <p>只在本机解析。模板中的脚本会在隔离的框架中运行，请使用来源可信的模板。依赖外部资源、浏览器存储或父窗口的模板可能无法正常工作。下载的交互 HTML 包含传入模板的数据和模板代码。</p>
     <h3>对比两张图</h3>
     <p>在图 A、图 B 各导入一份数据，分别选好要对比的 SVG，再点击“对比 A / B”。对比范围为两张 SVG 的结构和事件配置。</p>
     <p>使用期间请保留启动窗口，待本机保存完成后再关闭页面。按 Esc 退出放大或关闭对话框。</p>

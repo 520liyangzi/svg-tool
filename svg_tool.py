@@ -57,7 +57,7 @@ BRIEF = {
     "groups": GROUP_FIELDS,
     "layers": GROUP_FIELDS,
     "icons":"uid group_uid layer_label icon instance state bbox events texts context_texts",
-    "events":"uid group_uid layer_label owner type key label icons tables",
+    "events":"uid group_uid layer_label owner type key label icons tables recovered",
     "texts":"uid group_uid layer_label text anchor icon parent",
     "tree":"uid group_uid layer_label tag parent icon state children direct_events",
     "links":"uid group_uid layer_label tag source target evidence start end",

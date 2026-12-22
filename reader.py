@@ -85,24 +85,49 @@ class Source:
         self.root = parse_xml(raw)
 
 
-def decode_events(value):
-    """Decode JSON first. Fall back to escaped variants only if actually needed."""
-    candidates = [value]
+# Some exported attributes double the JSON escapes around SVG/HTML attributes.
+# Restrict recovery to quote delimiters inside markup, never paths or plain text.
+_TAG = re.compile(r"<[A-Za-z_][^<>]*>")
+_EXTRA_QUOTE = re.compile(r'(?<!\\)(?:\\{2}|\\{4})"')
+
+
+def _event_candidates(value):
+    yield value
     if "&" in value:
-        candidates.append(html.unescape(value))
+        yield html.unescape(value)
     if "%" in value:
-        candidates.append(unquote(value))
-    for candidate in candidates:
+        yield unquote(value)
+
+
+def _event_json(candidate):
+    try:
+        return json.loads(candidate, parse_constant=reject_constant), None
+    except json.JSONDecodeError:
+        if r'\\"' not in candidate or "<" not in candidate:
+            raise
+        repaired = _TAG.sub(lambda tag: _EXTRA_QUOTE.sub(lambda _: r'\"', tag[0]), candidate)
+        if repaired == candidate:
+            raise
+        return json.loads(repaired, parse_constant=reject_constant), repaired
+
+
+def event_payload(value):
+    """Return the events plus a corrected JSON string only for recovered attributes."""
+    for candidate in _event_candidates(value):
         try:
-            obj = json.loads(candidate, parse_constant=reject_constant)
+            obj, recovered = _event_json(candidate)
             if isinstance(obj, str):
-                obj = json.loads(obj, parse_constant=reject_constant)
+                obj, recovered = _event_json(obj)
         except (ValueError, RecursionError):
             continue
         items = obj if isinstance(obj, list) else [obj]
         if items and all(isinstance(item, dict) for item in items):
-            return items
-    return [{"type": "__invalid__", "value": value}]
+            return items, recovered
+    return [{"type": "__invalid__", "value": value}], None
+
+
+def decode_events(value):
+    return event_payload(value)[0]
 
 
 def reject_constant(value):

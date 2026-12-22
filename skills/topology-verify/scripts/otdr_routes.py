@@ -51,6 +51,11 @@ def restrict_dialogs(data):
         return keep
 
     for event in data["events"]:
+        if event["type"] == "__invalid__":
+            # Raw undecodable text cannot be filtered by dialog or period.
+            event["data"] = {"type": "__invalid__"}
+            event["tables"] = []
+            continue
         clean = trim(event["data"])
         if clean != event["data"]:
             event["data"] = clean

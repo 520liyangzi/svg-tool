@@ -5,7 +5,7 @@ import re
 from geom import geometry
 from group_index import build_groups
 from templates import fingerprint
-from reader import tag, compact, event_header, decode_events, XLINK, walk_tables, visibility_attrs
+from reader import tag, compact, event_header, event_payload, XLINK, walk_tables, visibility_attrs
 
 DEFS = set("defs symbol marker mask clipPath pattern filter linearGradient radialGradient".split())
 PRIMITIVES = set("path polyline line polygon circle rect ellipse image foreignObject".split())
@@ -58,7 +58,7 @@ class Inspector:
                 self.check(n,"missing_ref",f"{attr}={raw[:130]}，未找到本地定义 #{ref}",id=ref,attribute=attr,value=raw)
         self.visit(root, None, None, None, None, (), False, None)
         self.relate()
-        order = {"bad_data_info":0, "missing_ref":1, "duplicate_id":8, "missing_icon":9}
+        order = {"bad_data_info":0, "recovered_data_info":0, "missing_ref":1, "duplicate_id":8, "missing_icon":9}
         self.data["checks"].sort(key=lambda r:(r["level"]!="ERROR",order.get(r["code"],5)))
         build_groups(self)
         self.data["summary"] = self.summary()
@@ -102,7 +102,12 @@ class Inspector:
 
     def read_events(self,n,owner):
         result = []
-        for index,obj in enumerate(decode_events(n.get("data-info"))):
+        events, recovered = event_payload(n.get("data-info"))
+        if recovered is not None:
+            self.check(n, "recovered_data_info",
+                       "原始 data-info 不能直接按 JSON 读取。已兼容解析内嵌标签的转义引号，实际点击需在原端验证。",
+                       owner=owner)
+        for index,obj in enumerate(events):
             typ,key,label = event_header(obj)
             if typ=="__invalid__":
                 self.check(n,"bad_data_info","data-info 非有效 JSON 对象或非空对象数组","ERROR")
@@ -112,6 +117,8 @@ class Inspector:
             item = self.add("events",n,type=typ,key=key,label=label,owner=owner,
                             icons=[],index=index,data=obj_small,
                             tables=[{"path":p,"rows":len(t["data"])} for p,t in walk_tables(obj_small)])
+            if recovered is not None:
+                item["recovered"] = True
             self.raw_events[item["uid"]] = obj
             result.append(item["uid"])
         return result

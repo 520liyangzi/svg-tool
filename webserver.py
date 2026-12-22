@@ -1,7 +1,9 @@
 """Local workbench. Only explicit history requests access the user's SQLite store."""
 import argparse
+import html
 import io
 import json
+import re
 import sqlite3
 import sys
 import threading
@@ -9,6 +11,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from xml.etree import ElementTree as ET
+from xml.parsers import expat
 from zipfile import BadZipFile
 import zlib
 
@@ -19,7 +22,7 @@ from group_index import resolve_group, scope_data
 from group_svg import extract_group
 from inspector import Inspector
 from local_store import LocalStore
-from reader import LIMIT, Source, parse_xml, preview, read_zip
+from reader import LIMIT, Source, event_payload, parse_xml, preview, read_zip
 from single import render_single
 from svg_tool import dumps, html_compare
 
@@ -40,6 +43,7 @@ for filename in ("before.svg", "after.svg", "layers.svg", "interactive.html"):
                                      HTML if filename.endswith(".html") else "image/svg+xml")
 # Account for JSON string escaping and compare requests containing two images.
 CAPS = {"/api/zip": LIMIT+2*1024**2, "/api/inspect": 2*LIMIT+65536,
+        "/api/compat": 2*LIMIT+65536,
         "/api/history": 4*LIMIT+65536,
         "/api/group": 2*LIMIT+65536, "/api/single": 2*LIMIT+65536, "/api/compare": 4*LIMIT+65536}
 ZIP_TYPES = {"application/octet-stream", "application/zip", "application/x-zip-compressed",
@@ -56,6 +60,46 @@ def inspect_input(entry):
     return Inspector(Source.from_bytes(name, entry["svg"].encode("utf-8")))
 
 
+_ATTRIBUTE = re.compile(rb"""\s+([^\s=]+)\s*=\s*("[^"]*"|'[^']*')""")
+
+
+def compatible_preview(svg):
+    """Patch just the recovered attribute values on a throwaway copy for the template."""
+    if not isinstance(svg, str):
+        raise ValueError("请提供 SVG 字符串")
+    raw = svg.encode("utf-8")
+    if len(raw) > LIMIT:
+        raise ValueError("单张 SVG 不得超过 32 MiB")
+    parse_xml(raw)  # Apply the same SVG, DTD and depth checks as the inspector.
+    parser = expat.ParserCreate(encoding="utf-8")
+    pieces, start, invalid = [], 0, 0
+
+    def element(name, attrs):
+        nonlocal start, invalid
+        if "data-info" not in attrs:
+            return
+        events, fixed = event_payload(attrs["data-info"])
+        if fixed is None:
+            invalid += int(any(e.get("type") == "__invalid__" for e in events))
+            return
+        # Expat points at this opening tag. Skip other quoted attributes, including
+        # any data-info lookalikes in their values. Preserve CDATA, prefixes and comments.
+        for attr in _ATTRIBUTE.finditer(raw, parser.CurrentByteIndex):
+            if attr[1] == b"data-info":
+                pieces.extend((raw[start:attr.start(2)+1], html.escape(fixed).encode("utf-8")))
+                start = attr.end(2)-1
+                return
+        raise ValueError("无法定位 data-info 属性")
+
+    parser.StartElementHandler = element
+    parser.Parse(raw, True)
+    recovered = len(pieces)//2
+    if recovered:
+        pieces.append(raw[start:])
+        svg = b"".join(pieces).decode("utf-8")
+    return dict(svg=svg, recovered=recovered, invalid=invalid)
+
+
 def process(path, raw):
     """Handle a validated endpoint without entering the filesystem."""
     if path == "/api/zip":
@@ -65,6 +109,8 @@ def process(path, raw):
     payload = json.loads(raw.decode("utf-8-sig"))
     if not isinstance(payload, dict):
         raise ValueError("请求体必须为 JSON 对象")
+    if path == "/api/compat":
+        return JSON, dumps(compatible_preview(payload.get("svg")))
     if path == "/api/compare":
         a = inspect_input(payload.get("a"))
         b = inspect_input(payload.get("b"))

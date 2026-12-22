@@ -1,4 +1,5 @@
 import base64
+import html
 import json
 from pathlib import Path
 import sys
@@ -20,6 +21,13 @@ BODY = """<g transform="translate(20,5)" data-info='[{"type":"messageTip","id":"
  </g><text x="2" y="1">line<tspan>1</tspan></text>
  <path d="M1 2 L10 20" stroke="blue"/>"""
 TOP = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">'
+EMBEDDED = '<svg data-icon="pin" width="8" height="6"><circle r="2"/></svg>'
+
+
+def extracted_json(events):
+    # Only the quotes inside the SVG string acquire an extra backslash.
+    icon = json.dumps(EMBEDDED)
+    return json.dumps(events,ensure_ascii=False).replace(icon,icon.replace(r'\"',r'\\"'))
 
 
 class ToolTests(unittest.TestCase):
@@ -104,6 +112,57 @@ class ToolTests(unittest.TestCase):
     def test_encodings(self):
         for s in ['%7B%22type%22%3A%22hello%22%7D','{&quot;type&quot;:&quot;hello&quot;}']:
             self.assertEqual(decode_events(s),[{"type":"hello"}])
+
+    def test_recover_event_pair_without_changing_business_data(self):
+        events = [
+            dict(type="messageTip",id="p",messageTipDesc=dict(text="A & B",defaultShow=True,icon=EMBEDDED)),
+            dict(type="toggle",toggleDesc=dict(filterValue="p",defaultActive=False,icon=EMBEDDED)),
+        ]
+        def inspect(raw):
+            return self.doc(f'<g data-info="{html.escape(raw)}"><svg data-icon="lamp"/></g>')
+        standard = inspect(json.dumps(events,ensure_ascii=False))
+        self.assertEqual(standard.data["checks"],[])
+        raw = extracted_json(events)
+        recovered = inspect(raw)
+        self.assertEqual([(c["level"],c["code"]) for c in recovered.data["checks"]],
+                         [("WARNING","recovered_data_info")])
+        tip,toggle = recovered.data["events"]
+        self.assertEqual([(e["type"],e["index"]) for e in (tip,toggle)],[("messageTip",0),("toggle",1)])
+        self.assertIs(tip["data"]["messageTipDesc"]["defaultShow"],True)
+        self.assertIs(toggle["data"]["toggleDesc"]["defaultActive"],False)
+        self.assertEqual(tip["data"]["messageTipDesc"]["icon"]["data-icon"],"pin")
+        self.assertEqual(ET.fromstring(recovered.detail("EV001",True)["xml"]).get("data-info"),raw)
+        self.assertFalse(compare(standard,recovered)["changes"])
+
+    def test_recover_nested_button_preserves_literal_backslashes(self):
+        row = dict(icon=EMBEDDED,path="C:\\temp\\logs\\",text=r'\\server\share\n')
+        content = [dict(type="table",data=dict(columns=[{"key":"icon"}],data=[row]))]
+        button = dict(type="button",buttonDesc=dict(title="诊断详情",action=dict(dialogDesc=dict(content=content))))
+        raw = extracted_json(button)
+        values = [raw,json.dumps(button,ensure_ascii=False),raw]
+        d = self.doc(''.join(f'<g data-info="{html.escape(v)}"><text>test</text></g>' for v in values))
+        self.assertCountEqual([(c["path"],c["level"],c["code"]) for c in d.data["checks"]],
+                              [(f"/svg[1]/g[{i}]","WARNING","recovered_data_info") for i in (1,3)])
+        for uid in ("EV001","EV002","EV003"):
+            event = d.detail(uid,True)
+            self.assertEqual(event["raw_data"],button)
+            self.assertEqual(event["tables"],[dict(path="buttonDesc.action.dialogDesc.content[0].data",rows=1)])
+
+    def test_truncated_data_info_stays_invalid_after_quote_repair(self):
+        raw = extracted_json(dict(type="button",icon=EMBEDDED))[:-1]
+        d = self.doc(f'<g data-info="{html.escape(raw)}"><text>test</text></g>')
+        self.assertEqual([(c["level"],c["code"]) for c in d.data["checks"]],[("ERROR","bad_data_info")])
+        self.assertEqual(d.detail("EV001",True)["raw_data"],{"type":"__invalid__","value":raw})
+
+    def test_wrapped_and_entity_encoded_event_variants(self):
+        events = [{"type":"button","buttonDesc":{"title":"Start","icon":EMBEDDED},
+                   "path":r"\\server\abc", "note":'literal "quotes" &amp; %20'}]
+        broken = extracted_json(events)
+        for raw in (broken, json.dumps(broken), html.escape(broken),
+                    broken.replace(r'\\"', r'\\\\"')):
+            self.assertEqual(decode_events(raw),events)
+        invalid = r'{"type":"button","title":"not \\"markup\\""}'
+        self.assertEqual(decode_events(invalid)[0]["type"],"__invalid__")
 
     def test_zip_and_cli(self):
         archive=self.tmp/'文档.zip'

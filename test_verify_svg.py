@@ -216,6 +216,33 @@ class VerifySvgTests(unittest.TestCase):
             for output in (body, details, cache.read_text(encoding="utf-8")):
                 self.assertNotRegex(output, "secret|Previous|previousUplinkNodes|上一次")
 
+    def test_installed_verifier_recovers_markup_without_losing_event_bindings(self):
+        self.entry = install(self.work / "skills") / "scripts" / ENTRY.name
+        xml = OTDR.read_text(encoding="utf-8")
+        icon = json.dumps('<svg data-icon="fault_tip" width="20" height="20"/>')
+        escaped = html.escape(icon.replace(r'\"', r'\\"'))
+        path = self.work / "export.svg"
+        path.write_text(xml.replace('"defaultShow":true', '"icon":'+escaped+',"defaultShow":true'),
+                        encoding="utf-8")
+        token, body = self.summary(path)
+        self.assertIn('"recovered_data_info":1', body)
+        self.assertIn("EV001[S1]+EV002[A0] down_bbp 发光异常/同键", body)
+        self.assertNotIn("bad_data_info", body)
+        data = self.details(token, "EV001", "--only", "events", "--fields",
+                            "recovered,data.messageTipDesc.icon.data-icon")
+        self.assertEqual(data["F1"]["events"]["EV001"],
+                         {"recovered":True, "data.messageTipDesc.icon.data-icon":"fault_tip"})
+
+    def test_unrecoverable_attribute_cannot_bypass_dialog_filter(self):
+        path = self.work / "truncated.svg"
+        broken = html.escape('{"type":"button","previousDownlinkNodes":["private-row"]')
+        xml = OTDR.read_text(encoding="utf-8").replace("<svg ", f'<svg data-info="{broken}" ', 1)
+        path.write_text(xml, encoding="utf-8")
+        token, body = self.summary(path)
+        self.assertIn("bad_data_info", body)
+        cache, = self.cache.glob(f"*{token}*.json")
+        self.assertNotIn("private-row", cache.read_text(encoding="utf-8"))
+
     def test_expired_snapshot_and_read_only_batch(self):
         token, _ = self.summary(OTDR)
         cache, = self.cache.glob(f"*{token}*.json")

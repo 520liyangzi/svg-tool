@@ -1,5 +1,6 @@
 """Offline tests. All inputs are generated in memory."""
 import http.client
+import html
 import io
 import json
 from pathlib import Path
@@ -49,6 +50,26 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(value["data"]["events"][0]["label"],"已连接")
         with self.assertRaises(ValueError):
             process("/api/inspect", b'{"svg":42}')
+
+    def test_compat_only_rewrites_the_affected_xml_attributes(self):
+        button = {"type":"button", "buttonDesc":{"title":"发起探测",
+                  "icon":'<svg data-icon="launch"/>', "text":'<span class="status">启动</span>'},
+                  "folder":"C:\\data\\", "value":"A & B"}
+        clean = json.dumps(button, ensure_ascii=False)
+        broken = clean.replace(r'=\"', r'=\\"').replace(r'\"/', r'\\"/').replace(r'\">', r'\\">')
+        def make(value):
+            return ("<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg'>"
+                    "<!-- data-info='ignore' -->中文<![CDATA[data-info='skip']]>"
+                    "<g title=\"other data-info='literal' >\" data-info = '"+value+"'/>"
+                    '<g data-info="'+value+'"/><g data-info="not json"/><text>图例</text></svg>')
+        source = make(html.escape(broken))
+        report = json.loads(process("/api/inspect", sample({"svg":source}))[1])["data"]
+        self.assertEqual(report["summary"]["checks"], {"recovered_data_info":2,"bad_data_info":1})
+        self.assertTrue(report["events"][0]["recovered"])
+        result = json.loads(process("/api/compat", sample({"svg":source}))[1])
+        self.assertEqual(result, dict(svg=make(html.escape(clean)), recovered=2, invalid=1))
+        again = json.loads(process("/api/compat", sample(result))[1])
+        self.assertEqual(again, dict(result, recovered=0))
 
     def test_downloads(self):
         media, raw = process("/api/single", sample(OBJECT))
@@ -100,6 +121,10 @@ class HttpTests(unittest.TestCase):
         status, raw = self.request("/api/inspect",sample(OBJECT),api)
         self.assertEqual(status,200)
         self.assertIn("preview",json.loads(raw))
+        status, raw = self.request("/api/compat",sample(OBJECT),api)
+        self.assertEqual(status,200)
+        self.assertEqual(json.loads(raw),dict(svg=SOURCE,recovered=0,invalid=0))
+        self.assertEqual(self.request("/api/compat",sample({"svg":"<!DOCTYPE svg><svg/>"}),api)[0],400)
         status, raw = self.request("/api/zip",pack(["示例.svg"]),{"Content-Type":"application/octet-stream"})
         self.assertEqual(status,200)
         self.assertEqual(json.loads(raw),OBJECT)

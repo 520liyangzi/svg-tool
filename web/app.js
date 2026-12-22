@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const slots={A:null,B:null};
 let active='A', template=null, liveHTML='', comparison=null, zoom=1;
-let category='events', offset=0, templateVersion=0, loadVersion=0;
+let category='events', offset=0, templateVersion=0, loadVersion=0, renderVersion=0;
 const pageSize=20;
 const categories={events:'事件',icons:'图元',texts:'文本',links:'连线',shapes:'图形',group_tree:'分组',checks:'检查'};
 const current=()=>slots[active];
@@ -81,6 +81,9 @@ function showStatic(result){
   $('details').hidden=false;$('saveJSON').disabled=$('saveReport').disabled=false;
   const m=result.data.summary;
   $('stats').textContent=m.icon_count+' 个图元　·　'+m.event_count+' 条事件　·　'+m.text_count+' 个文本节点';
+  if(m.checks.recovered_data_info>0){
+    $('stats').textContent+='　·　已恢复 '+m.checks.recovered_data_info+' 处 data-info，HTML 交互可勾选“兼容 data-info”';
+  }
   category=m.event_count?'events':m.icon_count?'icons':m.text_count?'texts':'group_tree';
   showRecords();
 }
@@ -178,10 +181,11 @@ $('search').oninput=()=>{offset=0;showRecords()};
 $('prev').onclick=()=>{offset-=pageSize;showRecords()};
 $('next').onclick=()=>{offset+=pageSize;showRecords()};
 
-// Only isolated preview frames execute a template. Keep the JSON and markup as supplied for download.
-function renderHTML(){
-  const s=current(), frame=$('live');
+// The preview and HTML download share one rendering. Never edit the slot or group SVG.
+async function renderHTML(){
+  const s=current(), frame=$('live'), version=++renderVersion;
   liveHTML='';frame.hidden=true;frame.removeAttribute('srcdoc');$('noHTML').hidden=false;
+  $('compatStatus').textContent='';
   $('tplBtn').textContent=template?'更换模板':'上传模板';
   $('unsetTpl').hidden=!template;
   $('downloadLive').disabled=$('refresh').disabled=true;
@@ -192,13 +196,32 @@ function renderHTML(){
   $('chooseTemplate').textContent=template?'导入数据':'选择 HTML';
   if(!s||!template)return;
   try{
-    liveHTML=Topo.interpolate(template.html,templateBody(s),$('mode').value==='literal');
+    let body=templateBody(s);
+    if($('compat').checked){
+      body=body.map(group=>({...group,data:group.data.map(item=>({...item}))}));
+      let recovered=0,invalid=0;
+      $('tplPrompt').textContent='正在处理 data-info…';
+      $('tplDesc').textContent='取消勾选可切回原始数据';
+      for(const group of body)for(const item of group.data){
+        const result=await api('compat',{svg:item.image});
+        if(version!==renderVersion)return;
+        item.image=result.svg;
+        recovered+=result.recovered;invalid+=result.invalid;
+      }
+      $('compatStatus').textContent='已恢复 '+recovered+' 处 · 未恢复 '+invalid+' 处';
+    }
+    liveHTML=Topo.interpolate(template.html,body,$('mode').value==='literal');
     const policy='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\' blob: data:; style-src \'unsafe-inline\' data:; img-src data: blob:; font-src data: blob:; worker-src blob:; media-src data: blob:; base-uri \'none\'; form-action \'none\'">';
     const doc=liveHTML.match(/^\s*<!doctype[^>]*>/i);
     $('noHTML').hidden=true;frame.hidden=false;
     frame.srcdoc=(doc?doc[0]:'<!doctype html>')+policy+liveHTML.slice(doc?doc[0].length:0);
     $('downloadLive').disabled=$('refresh').disabled=false;
-  }catch(e){status(errString(e))}
+  }catch(e){
+    if(version!==renderVersion)return;
+    $('tplPrompt').textContent='交互预览失败';
+    $('tplDesc').textContent=errString(e);
+    $('refresh').disabled=false;
+  }
 }
 function useTemplate(html,name,uploaded=false,render=true){
   if(!html.includes(Topo.TOKEN))throw Error('模板缺少 '+Topo.TOKEN+'，原模板已保留。');
@@ -211,6 +234,7 @@ function useTemplate(html,name,uploaded=false,render=true){
 $('mode').onchange=()=>{
   renderHTML();localRecords.write({action:'mode',mode:$('mode').value});
 };
+$('compat').onchange=renderHTML;
 $('refresh').onclick=renderHTML;
 $('tplBtn').onclick=()=>$('template').click();
 $('chooseTemplate').onclick=()=>(template?$('file'):$('template')).click();
