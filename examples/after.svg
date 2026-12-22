@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="135" viewBox="0 0 400 135">
+  <line x1="86" y1="55" x2="314" y2="55" stroke="#227b97" stroke-width="3" data-source="port_01" data-target="port_02"/>
+  <g transform="translate(40,32)" data-instance-id="port_01" data-info="[{&quot;type&quot;: &quot;messageTip&quot;, &quot;id&quot;: &quot;port_01&quot;, &quot;messageTipDesc&quot;: {&quot;text&quot;: &quot;合并损耗 2.36 dB&quot;}}, {&quot;type&quot;: &quot;toggle&quot;, &quot;groupId&quot;: &quot;port_01&quot;, &quot;toggleDesc&quot;: {&quot;filterValue&quot;: &quot;port_01&quot;}}]">
+    <g class="static"><svg data-icon="port" width="46" height="46"><circle cx="23" cy="23" r="22" fill="#167c8c"/></svg></g>
+    <g class="active"><svg data-icon="port_selected" width="46" height="46"><circle cx="23" cy="23" r="22" fill="#ee6137"/></svg></g>
+    <text x="23" y="70" text-anchor="middle">P1</text>
+  </g>
+  <svg data-instance-id="port_02" data-icon="port" x="314" y="32" width="46" height="46"><circle cx="23" cy="23" r="22" fill="#167c8c"/></svg>
+  <text x="337" y="102" text-anchor="middle">P2</text>
+  <text x="200" y="40" text-anchor="middle">2.36 dB</text>
+</svg>

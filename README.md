@@ -1,0 +1,137 @@
+# SVG 拓扑图工作台
+
+本地预览 SVG 原图和可点击的 HTML 模板，按需查询图元、坐标、文本和事件，对比两次绘图结果。仅需 Python 3.9 或更高版本及现代浏览器，运行时无需安装第三方包。工具包含合成样例，不含生产数据或业务组件。
+
+## 双击启动
+
+1. 下载并完整解压工程，双击 Windows 下的 `Start.cmd`。其他系统可执行 `python3 desktop.py`。
+2. 会自动打开 `http://127.0.0.1:随机端口/`。保留终端窗口，按 Ctrl+C 停止服务。若浏览器未启动，请复制终端显示的完整地址。也可以执行 `python desktop.py --port 8765 --no-open`。
+3. 第一次可点右上角 **加载示例**，点击右侧 P1 查看损耗，换到图 B 观察文案变化。再点 **对比 A / B**，差异明细中应只有一条事件字段变化。
+
+## 双预览与数据录入
+
+| 操作 | 工具行为 |
+|---|---|
+| 导入 SVG、拖入文件或上传单图 ZIP | 原始 SVG 文本直接填入 `data[0].image`。其余字段用空字符串或空数组。 |
+| 一次选择多张 SVG | 所有图片放入同一组的 data 列表。左侧可选择图片，右侧由模板控制切换。 |
+| 填写字段 | 设置分组名称 tag、图例 legend、图片名称 subTag 及 additionalInfo，可添加多条或全部留空。 |
+| 粘贴 JSON、上传 JSON 文件 | 读取完整的 List&lt;TopoData&gt;，支持多组多图。保留用户传入的可选和扩展字段。 |
+| 编辑 JSON | 查看或修改完整请求体，支持格式化并下载数据 JSON。 |
+| 上传模板 | 只在当前页面使用，A 和 B 共用。放大右侧区域可交互操作，可下载已填充数据的 HTML。 |
+| 对比 A / B | 切换到图 B 导入第二份数据。各组选定一张 SVG 后点击对比，下载 HTML 报告或差异 JSON。 |
+
+输入 JSON 示例，image 字段填写 SVG XML 字符串。
+
+```json
+[
+  {
+    "tag": "链路 1",
+    "legend": [{"icon": "", "text": "端口"}],
+    "data": [{
+      "image": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'><circle cx='40' cy='40' r='28' fill='teal'/></svg>",
+      "subTag": "端口 1",
+      "additionalInfo": [{"text": "测试数据"}]
+    }]
+  }
+]
+```
+
+## 接入自己的 HTML
+
+通过右侧的“上传模板”选择文件。也可以将常用模板放到 [templates](templates/README.md) 目录，命名为 `topology.html`，刷新页面自动加载。该本地文件已加入 .gitignore。
+
+```html
+<script>
+  const topoData = ${topoData};
+  // 在这里把 topoData 传给已有渲染组件。
+</script>
+```
+
+- **自动转义** 支持上述写法及 `JSON.parse('${topoData}')`。工具会对脚本中的尖括号、引号和换行做必要转义，运行时仍是原始字符串。
+- **原样替换** 对所有占位符插入序列化后的数组，不处理外围引号。模板已自行处理转义时适用。
+- 左侧使用静态预览，保留 v1 的属性过滤规则。右侧使用原始 SVG 及完整数组，实际点击、按钮、切图和弹窗由上传的 HTML 实现。[示例模板](examples/interactive.html) 只演示提示和静态/激活状态切换。
+- 模板请使用可信的 UTF-8 单文件，内嵌 CSS、JS、字体和图片。预览采用带 sandbox 的 iframe，允许脚本，限制外部请求、同源存储和访问父页面。依赖外部基础设施的模板可能无法直接运行。下载的交互 HTML 保留模板代码，单独打开时不带工作台提供的隔离。
+- 页面只在本地处理数据。刷新会清空上传内容，下载结果包含实际业务数据，请自行保管。分享或提交工程前请检查模板、数据和导出的报告。
+- ZIP 上限 34 MiB，单张 SVG 及模板上限 32 MiB。使用单文件 JSON 导入时上限 64 MiB。
+
+## 规划图
+
+[亿图图示源文件](docs/拓扑图自动化验证规划.eddx) 包含三页。除当前工具外，还展现后续 AI 走单与自动化验收计划。
+
+| 规划内容 | 可在线查看的 SVG |
+|---|---|
+| 五阶段建设路线及验收依据 | [01 建设路线](docs/page1.svg) |
+| 从问题单到双预览的目标架构 | [02 目标架构](docs/page2.svg) |
+| 自动复现、修复、验证及人工分支 | [03 问题单处理](docs/page3.svg) |
+
+## 命令行与 AI 集成
+
+在本工具目录内运行。路径带空格时请加双引号。Linux 可用 python3 替换 python。先试如下合成样例，预期只有一个事件提示文本字段变化。
+
+```bash
+python svg_tool.py summary examples/before.svg
+python svg_tool.py events examples/before.svg --type messageTip
+python svg_tool.py diff examples/before.svg examples/after.svg --pretty
+```
+
+### 解析原图和查细节
+
+```bash
+python svg_tool.py summary examples/before.svg --pretty
+python svg_tool.py icons examples/before.svg --state static
+python svg_tool.py find examples/before.svg --icon port
+python svg_tool.py detail examples/before.svg --id E003
+python svg_tool.py events examples/before.svg --id E001
+python svg_tool.py events examples/before.svg --type messageTip
+python svg_tool.py tables examples/before.svg --id EV001 --full
+python svg_tool.py texts examples/before.svg --keyword "P1"
+python svg_tool.py search examples/before.svg --keyword port_01
+python svg_tool.py detail examples/before.svg --id EV001 --raw
+python svg_tool.py tree examples/before.svg --id G002
+python svg_tool.py links examples/before.svg
+python svg_tool.py shapes examples/before.svg
+python svg_tool.py check examples/before.svg --keyword missing_ref
+python svg_tool.py export examples/before.svg -o B.json --html B.html
+```
+
+### 对比新旧 SVG
+
+```bash
+python svg_tool.py diff before.svg after.svg --section events --kind modified
+python svg_tool.py diff before.svg after.svg --section icons --keyword port --full
+python svg_tool.py diff before.svg after.svg -o diff.json --html diff.html
+python svg_tool.py diff before.svg after.svg --fail-on-change
+```
+
+- 列表默认返回 20 行，超过后用 --offset 20 继续，--limit 0 取消条数限制。--full 返回每行的完整记录。--fields uid,icon,bbox,events 只选指定字段。--pretty 为 JSON 缩进。
+- diff 的终端输出默认只展示每条前 5 个差异字段及短值。--section 可取 canvas、events、icons、texts、links、shapes、structure。--kind 可取 added、removed、modified。diff 的 --output 和 --html 总是保存全量对比，终端过滤条件不会限制这两个文件。export 同样保存全量解析。
+- 返回码 0 表示执行成功。--fail-on-change 在 diff 有差异时返回 1。--strict 在任何输入有告警或错误时返回 1。不可解析、参数错误和 I/O 失败返回 2。建议先用普通模式，重复 ID 等风险提示不一定影响实际显示。
+- 解析输入上限为每张 32 MiB，最大深度 110，最多 18 万个节点。不接受 DTD、实体声明或加密 ZIP。指定的输出路径可覆盖已有报告，请使用新目录。报告可能包含业务文本，请按内网数据管理要求保管。
+
+## 怎么读输出
+
+| 对象 | 说明 |
+|---|---|
+| E001 | 一个图元实例。优先使用 data-icon，缺少时保留 (unmarked) 并告警。没有按文件名、坐标或尺寸猜测类型。 |
+| G001 | SVG 根节点或分组。children 和 parent 用于追踪结构。 |
+| EV001 | data-info 数组中的一项，owner 为绑定节点，index 从 0 开始。嵌入 JSON 的小 SVG 在 data 中保留标签与指纹，原内容见 detail --raw。 |
+| T001 | 一个 text 节点，包含 tspan 文本和样式。anchor 是文字锚点。 |
+| L001 | 线段、折线或开放描边路径候选。geometry_only 只有几何证据，explicit 表示给出 data-source 和 data-target。 |
+| S001 | 模板外手绘图形，例如一个箭头。 |
+| checks | 问题类型、级别和 XML 路径。重复 ID 按名称分组，完整记录中有全部位置。 |
+
+文档内编号仅用于当前文件查询，两个 E003 不一定是同一业务对象。path 为忽略命名空间前缀、同类兄弟从 1 编号的节点路径。detail --raw 返回 XML 重新序列化的片段，不保证引号、空白和前缀与源字节一致。
+
+- 普通小 SVG 作为一个模板实例。static 与 active 是同一交互可能使用的不同分支，均进入统计。hidden 只读内联样式和属性，不代表 Canvas 最终可见性。defs 等定义不当作展示实例，use 读取本地唯一引用的模板名及签名，不展开完整渲染树。
+- events 表示图元自身或最近祖先上的配置，ancestor_events 保留更外层作用域。按钮在整图祖先上的配置不表示点击每个图元都会触发按钮。texts 是模板内部文本，context_texts 是直接同级且同组仅有一个模板时的上下文线索。其他文本独立保留。
+- bbox 为 [x,y,宽,高]，采用根 SVG 用户坐标。嵌套 SVG 给出视口，文字只给锚点，曲线给首尾端点，不含描边和滤镜范围。CSS、复杂单位、字体、裁剪及 Canvas 最终点击热区未模拟。HTML 是白名单静态预览，过滤了脚本、交互、外部资源、样式表和部分元素，成对状态只显示 static。正式点击验收请打开前台原组件生成的 HTML。
+- 图元按实例或原始 ID、状态和模板、事件键、几何信息、同类路径依次尝试唯一配对。无稳定 ID 时匹配属于推断，未配对的图元列为仅 A 或仅 B。建议业务层 g 添加稳定的 data-instance-id。事件优先按类型及键（ID、toggle 过滤值或按钮标题）对比。数组按下标对比，插行可能带来多条变化。binding 包含绑定位置变更。模板指纹能发现内部图形变化，不能证明像素一致。structure_changed 表示归一化结构签名变化，byte_identical 仅表示输入 SVG 字节相同。
+- 同一份 JSON 经修改前后两版 Java 代码绘图，适合做回归比较。不同输入只适合描述差异。工具不判断业务正确性，不执行接口请求和点击。
+
+## 测试
+
+```bash
+python -m unittest discover -v
+```
+
+若本机已安装 Node.js，可选执行 `node test_template.js` 验证模板替换和特殊字符处理。命令行调用流程见 [AI_USAGE.md](AI_USAGE.md)。

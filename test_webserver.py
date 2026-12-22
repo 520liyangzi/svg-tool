@@ -1,0 +1,116 @@
+"""Offline tests. All inputs are generated in memory."""
+import http.client
+import io
+import json
+import threading
+import unittest
+from zipfile import ZipFile
+
+from webserver import (Handler, HOST, HTML, JSON, ThreadingHTTPServer,
+                       process)
+
+
+SOURCE = """<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80">
+<g data-info='[{"type":"messageTip","id":"p1","messageTipDesc":{"text":"已连接"}}]'>
+<svg data-icon="port" width="10" height="10"><circle r="3"/></svg>
+</g></svg>"""
+OBJECT = {"svg": SOURCE, "name": "示例.svg"}
+
+
+def pack(paths):
+    output = io.BytesIO()
+    with ZipFile(output, "w") as z:
+        for path in paths:
+            z.writestr(path, SOURCE.encode())
+    return output.getvalue()
+
+
+def sample(payload):
+    return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+
+class ApiTests(unittest.TestCase):
+    def test_zip(self):
+        media, raw = process("/api/zip", pack(["../测试/示例.svg", "__MACOSX/ignored.svg"]))
+        self.assertEqual(media, JSON)
+        self.assertEqual(json.loads(raw), OBJECT)
+        with self.assertRaises(ValueError):
+            process("/api/zip", pack(["a.svg", "b.svg"]))
+
+    def test_inspect(self):
+        media, raw = process("/api/inspect", sample(OBJECT))
+        value = json.loads(raw)
+        self.assertEqual(media, JSON)
+        self.assertTrue(value['preview'].startswith("data:image/svg+xml;base64,"))
+        self.assertEqual(value["data"]["summary"]["icons"], {"port":1})
+        self.assertEqual(value["data"]["events"][0]["label"],"已连接")
+        with self.assertRaises(ValueError):
+            process("/api/inspect", b'{"svg":42}')
+
+    def test_downloads(self):
+        media, raw = process("/api/single", sample(OBJECT))
+        self.assertEqual(media, HTML)
+        self.assertIn(OBJECT["name"],raw)
+        other = dict(OBJECT, svg=SOURCE.replace("已连接","未连接"))
+        media, raw = process("/api/compare", sample({"a": OBJECT, "b":other}))
+        value = json.loads(raw)
+        self.assertEqual(media,JSON)
+        self.assertEqual(value["diff"]["change_count"], 1)
+        self.assertIn("未连接",value["html"])
+
+
+class HttpTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.server = ThreadingHTTPServer((HOST,0),Handler)
+        except PermissionError:
+            raise unittest.SkipTest("本机禁止绑定端口，已保留内存 API 测试")
+        cls.thread = threading.Thread(target=cls.server.serve_forever,
+                                      kwargs={"poll_interval":0.05}, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(2)
+
+    def request(self,path,body=None,headers=None):
+        connection = http.client.HTTPConnection(HOST,self.server.server_port,timeout=5)
+        try:
+            connection.request("GET" if body is None else "POST",path,body,headers or {})
+            response = connection.getresponse()
+            return response.status, response.read()
+        finally:
+            connection.close()
+
+    def test_exposure(self):
+        self.assertEqual(self.request("/examples/before.svg")[0],200)
+        self.assertEqual(self.request("/../reader.py")[0],404)
+        self.assertEqual(self.request("/reader.py")[0],404)
+        for k,v in [("Origin","null"),("Host","not.local"),("Sec-Fetch-Site","cross-site")]:
+            self.assertEqual(self.request("/api/inspect",sample(OBJECT),{k:v})[0],403)
+
+    def test_post(self):
+        api = {"Content-Type":JSON, "Origin":f"http://{HOST}:{self.server.server_port}"}
+        status, raw = self.request("/api/inspect",sample(OBJECT),api)
+        self.assertEqual(status,200)
+        self.assertIn("preview",json.loads(raw))
+        status, raw = self.request("/api/zip",pack(["示例.svg"]),{"Content-Type":"application/octet-stream"})
+        self.assertEqual(status,200)
+        self.assertEqual(json.loads(raw),OBJECT)
+
+    def test_bad_request(self):
+        content_type = {"Content-Type": JSON}
+        for bad in [b'{"svg":"<svg>"}',b'{"svg":"<!DOCTYPE svg><svg/>"}',b'{}',b"not JSON"]:
+            status,raw = self.request("/api/inspect",bad,content_type)
+            self.assertEqual(status,400)
+            self.assertIn("error",json.loads(raw))
+        self.assertEqual(self.request("/api/inspect",sample(OBJECT),{"Content-Type":"text/plain"})[0],415)
+        headers = dict(content_type, **{"Content-Length":"100000000"})
+        self.assertEqual(self.request("/api/inspect",b"",headers)[0],413)
+
+
+if __name__ == "__main__":
+    unittest.main()

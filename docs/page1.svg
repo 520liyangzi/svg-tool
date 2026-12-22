@@ -1,0 +1,63 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1520" height="920" viewBox="0 0 1520 920">
+    <rect width="1520" height="920" fill="#ffffff" />
+    <rect x="52" y="32" width="8" height="83" rx="3" fill="#087a70" stroke="none" stroke-width="1.7" />
+    <text x="82" y="63.75" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="35" text-anchor="start" font-weight="600">拓扑图自动化验证的五个建设阶段</text>
+    <text x="82" y="105.5" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="start" font-weight="400">先在 OTDR 上验证解析与对比，再接入问题单处理流程，最后扩展到真实交互和历史回归。</text>
+    <rect x="1345" y="39" width="120" height="47" rx="12" fill="#f2f6fa" stroke="none" stroke-width="1.7" />
+    <text x="1405" y="69.85" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">01 / 03</text>
+    <rect x="52" y="139" width="1416" height="2" rx="0" fill="#d4e1ec" stroke="none" stroke-width="1.7" />
+    <text x="219" y="187" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">阶段</text>
+    <text x="622.5" y="187" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">关键任务</text>
+    <text x="1162.5" y="187" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">验收依据</text>
+    <rect x="56" y="210" width="326" height="89" rx="12" fill="#194eaa" stroke="none" stroke-width="1.7" />
+    <text x="219" y="262.2" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="22" text-anchor="middle" font-weight="400">01   知识库与本地绘图</text>
+    <rect x="410" y="210" width="425" height="89" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="622.5" y="248.1" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">整理业务预期与事件协议</text>
+    <text x="622.5" y="274.9" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">用 Java 和 Maven 离线绘图</text>
+    <rect x="860" y="210" width="605" height="89" rx="12" fill="#ffffff" stroke="#d4e1ec" stroke-width="1.7" />
+    <text x="1162.5" y="248.1" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">同一份输入可重复产出 SVG 与 HTML</text>
+    <text x="1162.5" y="274.9" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">规则能追溯到已确认需求或业务说明</text>
+    <rect x="56" y="335" width="326" height="89" rx="12" fill="#194eaa" stroke="none" stroke-width="1.7" />
+    <text x="219" y="387.2" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="22" text-anchor="middle" font-weight="400">02   SVG 结构化解析</text>
+    <rect x="410" y="335" width="425" height="89" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="622.5" y="373.1" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">按 data-icon 识别模板</text>
+    <text x="622.5" y="399.9" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">提取 data-info、文本和坐标</text>
+    <rect x="860" y="335" width="605" height="89" rx="12" fill="#ffffff" stroke="#d4e1ec" stroke-width="1.7" />
+    <text x="1162.5" y="373.1" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">按图元编号查到事件、来源节点和状态分支</text>
+    <text x="1162.5" y="399.9" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">区分同一位置的静态图与激活图</text>
+    <polyline points="219.0,299 219.0,335" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="219.0,335.0 213.5,323.0 224.5,323.0" fill="#55728a" />
+    <rect x="56" y="460" width="326" height="89" rx="12" fill="#194eaa" stroke="none" stroke-width="1.7" />
+    <text x="219" y="512.2" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="22" text-anchor="middle" font-weight="400">03   图元与事件对比</text>
+    <rect x="410" y="460" width="425" height="89" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="622.5" y="498.1" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">对齐两张图的实例与事件</text>
+    <text x="622.5" y="524.9" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">分开记录增删、位移和字段变化</text>
+    <rect x="860" y="460" width="605" height="89" rx="12" fill="#ffffff" stroke="#d4e1ec" stroke-width="1.7" />
+    <text x="1162.5" y="498.1" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">相同输入的结果自比无差异</text>
+    <text x="1162.5" y="524.9" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">单独修改提示文案后只检出目标字段</text>
+    <polyline points="219.0,424 219.0,460" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="219.0,460.0 213.5,448.0 224.5,448.0" fill="#55728a" />
+    <rect x="56" y="585" width="326" height="89" rx="12" fill="#087a70" stroke="none" stroke-width="1.7" />
+    <text x="219" y="637.2" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="22" text-anchor="middle" font-weight="400">04   AI 处理问题单</text>
+    <rect x="410" y="585" width="425" height="89" rx="12" fill="#e7f7f3" stroke="none" stroke-width="1.7" />
+    <text x="622.5" y="623.1" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">修复前先复现，修复后重新绘图</text>
+    <text x="622.5" y="649.9" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">使用同一批断言复验</text>
+    <rect x="860" y="585" width="605" height="89" rx="12" fill="#ffffff" stroke="#d4e1ec" stroke-width="1.7" />
+    <text x="1162.5" y="623.1" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">报告说明修复结果与其他变化</text>
+    <text x="1162.5" y="649.9" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">保留样例、断言、差异明细和验收页面</text>
+    <polyline points="219.0,549 219.0,585" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="219.0,585.0 213.5,573.0 224.5,573.0" fill="#55728a" />
+    <rect x="56" y="710" width="326" height="89" rx="12" fill="#087a70" stroke="none" stroke-width="1.7" />
+    <text x="219" y="762.2" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="22" text-anchor="middle" font-weight="400">05   交互自动化与回归</text>
+    <rect x="410" y="710" width="425" height="89" rx="12" fill="#e7f7f3" stroke="none" stroke-width="1.7" />
+    <text x="622.5" y="748.1" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">在正式 Canvas 组件上模拟点击</text>
+    <text x="622.5" y="774.9" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">将高价值问题沉淀为回归用例</text>
+    <rect x="860" y="710" width="605" height="89" rx="12" fill="#ffffff" stroke="#d4e1ec" stroke-width="1.7" />
+    <text x="1162.5" y="748.1" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">核对点击对象、弹窗内容与切图结果</text>
+    <text x="1162.5" y="774.9" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">记录未覆盖的操作，保存关键步骤截图</text>
+    <polyline points="219.0,674 219.0,710" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="219.0,710.0 213.5,698.0 224.5,698.0" fill="#55728a" />
+    <rect x="52" y="840" width="1416" height="52" rx="9" fill="#f2f6fa" stroke="none" stroke-width="1.7" />
+    <text x="760" y="872.65" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="19" text-anchor="middle" font-weight="400">试点指标     /     AI 读取的字符数、问题复现率、修复验证耗时、非预期变化检出率</text>
+</svg>

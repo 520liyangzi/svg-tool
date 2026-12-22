@@ -1,0 +1,75 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1520" height="920" viewBox="0 0 1520 920">
+    <rect width="1520" height="920" fill="#ffffff" />
+    <rect x="52" y="32" width="8" height="83" rx="3" fill="#087a70" stroke="none" stroke-width="1.7" />
+    <text x="82" y="63.75" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="35" text-anchor="start" font-weight="600">问题单的自动复现、修复与验收</text>
+    <text x="82" y="105.5" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="start" font-weight="400">修复前冻结输入和验收条件。无法复现、证据不足或达到重试上限时，转交人工处理。</text>
+    <rect x="1345" y="39" width="120" height="47" rx="12" fill="#f2f6fa" stroke="none" stroke-width="1.7" />
+    <text x="1405" y="69.85" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">03 / 03</text>
+    <rect x="52" y="139" width="1416" height="2" rx="0" fill="#d4e1ec" stroke="none" stroke-width="1.7" />
+    <rect x="52" y="206" width="250" height="100" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="177" y="249.6" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">读取问题单与知识库</text>
+    <text x="177" y="276.4" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">明确验收条件</text>
+    <rect x="382" y="206" width="250" height="100" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="507" y="249.6" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">本地绘制原图</text>
+    <text x="507" y="276.4" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">保存输入和验证断言</text>
+    <polygon points="834.0,181 956,256.0 834.0,331 712,256.0 834.0,181" fill="#fff4d9" stroke="#e3b562" stroke-width="1.7" />
+    <text x="834" y="263" fill="#975311" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">问题已复现？</text>
+    <rect x="1120" y="206" width="348" height="100" rx="12" fill="#fff0e9" stroke="none" stroke-width="1.7" />
+    <text x="1294" y="249.6" fill="#ae443e" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">补充数据与复现条件</text>
+    <text x="1294" y="276.4" fill="#ae443e" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">记录未复现原因，交人工确认</text>
+    <polyline points="302,256.0 382,256.0" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="382.0,256.0 370.0,261.5 370.0,250.5" fill="#55728a" />
+    <polyline points="632,256.0 712,256.0" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="712.0,256.0 700.0,261.5 700.0,250.5" fill="#55728a" />
+    <polyline points="956,256.0 1120,256.0" fill="none" stroke="#ae443e" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="1120.0,256.0 1108.0,261.5 1108.0,250.5" fill="#ae443e" />
+    <text x="1035" y="234.3" fill="#ae443e" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="18" text-anchor="middle" font-weight="400">否</text>
+    <rect x="709" y="390" width="250" height="100" rx="12" fill="#194eaa" stroke="none" stroke-width="1.7" />
+    <text x="834" y="433.6" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">定位 Java 绘图代码</text>
+    <text x="834" y="460.4" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">修改目标逻辑</text>
+    <polyline points="834.0,331 834.0,390" fill="none" stroke="#087a70" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="834.0,390.0 828.5,378.0 839.5,378.0" fill="#087a70" />
+    <text x="877" y="364.8" fill="#087a70" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="18" text-anchor="middle" font-weight="400">是</text>
+    <rect x="382" y="390" width="250" height="100" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="507" y="433.6" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">用相同输入重新绘图</text>
+    <text x="507" y="460.4" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">执行原有断言</text>
+    <rect x="52" y="390" width="250" height="100" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="177" y="433.6" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">比较两份 SVG</text>
+    <text x="177" y="460.4" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">检查额外变化</text>
+    <polyline points="709,440.0 632,440.0" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="632.0,440.0 644.0,434.5 644.0,445.5" fill="#55728a" />
+    <polyline points="382,440.0 302,440.0" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="302.0,440.0 314.0,434.5 314.0,445.5" fill="#55728a" />
+    <polygon points="177.0,548 299,623.0 177.0,698 55,623.0 177.0,548" fill="#fff4d9" stroke="#e3b562" stroke-width="1.7" />
+    <text x="177" y="630" fill="#975311" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">符合预期？</text>
+    <polyline points="177.0,490 177.0,548" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="177.0,548.0 171.5,536.0 182.5,536.0" fill="#55728a" />
+    <polygon points="507.0,548 622,623.0 507.0,698 392,623.0 507.0,548" fill="#fff4d9" stroke="#e3b562" stroke-width="1.7" />
+    <text x="507" y="630" fill="#975311" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">还能重试？</text>
+    <polyline points="299,623.0 392,623.0" fill="none" stroke="#ae443e" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="392.0,623.0 380.0,628.5 380.0,617.5" fill="#ae443e" />
+    <text x="345" y="603.8" fill="#ae443e" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="18" text-anchor="middle" font-weight="400">否</text>
+    <rect x="709" y="573" width="250" height="100" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="834" y="616.6" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">分析失败原因</text>
+    <text x="834" y="643.4" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">扣减剩余重试次数</text>
+    <polyline points="622,623.0 709,623.0" fill="none" stroke="#194eaa" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="709.0,623.0 697.0,628.5 697.0,617.5" fill="#194eaa" />
+    <text x="665" y="603.8" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="18" text-anchor="middle" font-weight="400">是</text>
+    <polyline points="834.0,573 834.0,490" fill="none" stroke="#194eaa" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="834.0,490.0 839.5,502.0 828.5,502.0" fill="#194eaa" />
+    <rect x="1120" y="573" width="348" height="100" rx="12" fill="#fff0e9" stroke="none" stroke-width="1.7" />
+    <text x="1294" y="616.6" fill="#ae443e" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">转人工定位</text>
+    <text x="1294" y="643.4" fill="#ae443e" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="middle" font-weight="400">附失败断言与差异证据</text>
+    <polyline points="507.0,698 507,748 1294,748 1294.0,673" fill="none" stroke="#ae443e" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="1294.0,673.0 1299.5,685.0 1288.5,685.0" fill="#ae443e" />
+    <text x="810" y="728.8" fill="#ae443e" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="18" text-anchor="middle" font-weight="400">否，达到上限或缺少证据</text>
+    <rect x="52" y="738" width="250" height="76" rx="12" fill="#087a70" stroke="none" stroke-width="1.7" />
+    <text x="177" y="769.92" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="19" text-anchor="middle" font-weight="400">输出报告与 HTML</text>
+    <text x="177" y="795.38" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="19" text-anchor="middle" font-weight="400">人工复测后确认闭环</text>
+    <polyline points="177.0,698 177.0,738" fill="none" stroke="#087a70" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="177.0,738.0 171.5,726.0 182.5,726.0" fill="#087a70" />
+    <text x="221" y="724.8" fill="#087a70" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="18" text-anchor="middle" font-weight="400">是</text>
+    <rect x="52" y="840" width="1416" height="52" rx="9" fill="#f2f6fa" stroke="none" stroke-width="1.7" />
+    <text x="760" y="872.65" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="19" text-anchor="middle" font-weight="400">通过条件     /     原问题已消失，其他变化均有依据。涉及点击或切图时，须核实真实交互后再关单。</text>
+</svg>

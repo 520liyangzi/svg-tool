@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>拓扑交互示例</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:14px;display:flex;flex-direction:column;gap:9px;height:100vh;color:#172944;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif}
+header,#legend,#legend span{display:flex;gap:8px;align-items:center}
+header{justify-content:space-between;flex-wrap:wrap}
+b{font-size:13px;color:#087f72}
+select{max-width:100%;padding:5px 10px;border:1px solid #dbe3ee;border-radius:7px;background:white;color:#204364;font:inherit}
+#chart{flex:1;min-height:105px;display:flex;align-items:center;justify-content:center}
+#chart>svg{display:block;width:100%;height:100%}
+#chart [role=button]{cursor:pointer}
+#chart [role=button]:focus-visible{outline:2px dashed #235fe7}
+#legend{gap:14px;flex-wrap:wrap;justify-content:center}
+#legend svg{width:18px;height:18px}
+#legend,#notes{color:#61738c;font-size:13px;overflow-wrap:anywhere}
+#message{padding:10px 14px;margin:0;font-size:13px;background:#eef4ff;border-radius:8px;color:#2351a1;overflow-wrap:anywhere}
+#message.on{background:#e7f8f4;color:#046e61;font-weight:600}
+#notes:empty,#legend:empty{display:none}
+</style>
+</head>
+<body>
+<header><b>交互示例</b><select id="picker" aria-label="切换拓扑图"></select></header>
+<div id="chart"></div>
+<div id="legend"></div>
+<div id="notes"></div>
+<p id="message" role="status"></p>
+<script>
+'use strict';
+const groups = ${topoData};
+const $=id=>document.getElementById(id);
+const chart=$('chart'), picker=$('picker'), message=$('message');
+const ns='http://www.w3.org/2000/svg';
+// Only reconstruct inert drawing primitives. Never insert uploaded markup as HTML.
+const tags=new Set('svg g line path polyline polygon circle ellipse rect text tspan defs linearGradient radialGradient stop clipPath'.split(' '));
+const attrs=new Set(('x y width height viewBox preserveAspectRatio d points x1 y1 x2 y2 cx cy r rx ry transform '+
+  'dx dy font-size font-weight text-anchor dominant-baseline alignment-baseline opacity fill-opacity stroke-opacity '+
+  'stroke fill fill-rule stroke-width stroke-linecap stroke-linejoin stroke-dasharray stop-color offset stop-opacity '+
+  'gradientUnits gradientTransform data-icon data-instance-id data-info').split(' '));
+function safeSvg(s){
+  if(typeof s!=='string'||/<!\s*(DOCTYPE|ENTITY)/i.test(s))return null;
+  const root=new DOMParser().parseFromString(s,'image/svg+xml').documentElement;
+  if(root.localName!=='svg')return null;
+  function copy(el,level){
+    if(level>110||!tags.has(el.localName))return null;
+    const dst=document.createElementNS(ns,el.localName);
+    for(const a of el.attributes){
+      if(attrs.has(a.name) && (a.name.startsWith('data-')||!/[\\;:@/]|url\s*\(/i.test(a.value)))dst.setAttribute(a.name,a.value);
+    }
+    if(el.classList.contains('static'))dst.classList.add('static');
+    if(el.classList.contains('active'))dst.classList.add('active');
+    for(const c of el.childNodes){
+      if(c.nodeType===1){
+        const child=copy(c,level+1);
+        if(child)dst.appendChild(child);
+      }else if((c.nodeType===3||c.nodeType===4)&&['text','tspan'].includes(el.localName))dst.appendChild(document.createTextNode(c.textContent));
+    }
+    return dst;
+  }
+  const svg=copy(root,0), w=parseFloat(root.getAttribute('width')), h=parseFloat(root.getAttribute('height'));
+  if(!svg.hasAttribute('viewBox')&&w>0&&h>0)svg.setAttribute('viewBox','0 0 '+w+' '+h);
+  return svg;
+}
+const views=[];
+groups.forEach((group,i)=>group.data.forEach((frame,j)=>{
+  const label=[group.tag||('分组 '+(i+1)),frame.subTag||('图 '+(j+1))].join(' / ');
+  picker.add(new Option(label,String(views.length)));
+  views.push({group,frame});
+}));
+function display(){
+  const {group,frame}=views[picker.selectedIndex];
+  for(const el of [chart,$('legend'),$('notes')])el.textContent='';
+  message.className='';
+  for(const item of group.legend||[]){
+    if(!item)continue;
+    const chip=document.createElement('span');
+    const symbol=safeSvg(item.icon);
+    if(symbol)chip.appendChild(symbol);
+    else if(item.icon)chip.appendChild(document.createTextNode(String(item.icon).slice(0,48)));
+    chip.appendChild(document.createTextNode(item.text||''));
+    $('legend').appendChild(chip);
+  }
+  for(const info of frame.additionalInfo||[]){
+    if(info&&info.text){
+      const p=document.createElement('div');
+      p.textContent=info.text;
+      $('notes').appendChild(p);
+    }
+  }
+  const svg=safeSvg(frame.image);
+  if(!svg){message.textContent='当前图片不是有效的 SVG。';return;}
+  chart.appendChild(svg);
+  let count=0;
+  for(const el of svg.querySelectorAll('[data-info]')){
+    let events;
+    try{events=JSON.parse(el.getAttribute('data-info'));}catch(_){continue;}
+    if(!Array.isArray(events))events=[events];
+    const tip=events.find(e=>e&&e.type==='messageTip');
+    const toggle=events.find(e=>e&&e.type==='toggle');
+    if(!tip&&!toggle)continue;
+    count++;
+    const text=tip&&tip.messageTipDesc&&tip.messageTipDesc.text;
+    el.setAttribute('role','button');
+    el.setAttribute('tabindex','0');
+    el.setAttribute('aria-label',el.getAttribute('data-instance-id')||'查看提示');
+    let active=!!(toggle&&toggle.toggleDesc&&toggle.toggleDesc.defaultActive);
+    function update(){
+      if(!toggle)return;
+      el.setAttribute('aria-pressed',String(active));
+      for(const c of el.children){
+        if(c.classList.contains('static'))c.style.display=active?'none':'';
+        if(c.classList.contains('active'))c.style.display=active?'':'none';
+      }
+    }
+    update();
+    function trigger(e){
+      e.stopPropagation();
+      if(toggle)active=!active;
+      update();
+      message.className='on';
+      message.textContent=text||(active?'已激活图元':'已恢复默认状态');
+    }
+    el.addEventListener('click',trigger);
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();trigger(e);}});
+  }
+  message.textContent=count?(chart.querySelector('[data-instance-id="port_01"][role="button"]')?'点击 P1 查看损耗，再次点击可切换图标状态。':'点击图元查看提示或切换状态。'):'示例模板仅支持 messageTip 和 toggle，请载入业务模板验证其他事件。';
+}
+picker.addEventListener('change',display);
+if(views.length)display();
+else message.textContent='没有找到可显示的 SVG。';
+</script>
+</body>
+</html>

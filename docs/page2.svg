@@ -1,0 +1,80 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1520" height="920" viewBox="0 0 1520 920">
+    <rect width="1520" height="920" fill="#ffffff" />
+    <rect x="52" y="32" width="8" height="83" rx="3" fill="#087a70" stroke="none" stroke-width="1.7" />
+    <text x="82" y="63.75" fill="#102c46" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="35" text-anchor="start" font-weight="600">从问题单到双预览验收</text>
+    <text x="82" y="105.5" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="20" text-anchor="start" font-weight="400">知识库提供业务依据，程序提取可以复核的图元和事件信息，AI 将差异关联到代码与问题单。</text>
+    <rect x="1345" y="39" width="120" height="47" rx="12" fill="#f2f6fa" stroke="none" stroke-width="1.7" />
+    <text x="1405" y="69.85" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">02 / 03</text>
+    <rect x="52" y="139" width="1416" height="2" rx="0" fill="#d4e1ec" stroke="none" stroke-width="1.7" />
+    <text x="183" y="191.35" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">输入与依据</text>
+    <text x="539" y="191.35" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">AI 调度</text>
+    <text x="925" y="191.35" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">本地工具</text>
+    <text x="1317" y="191.35" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">预览与验收</text>
+    <rect x="52" y="243" width="262" height="118" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="183" y="295.28" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">用户问题单</text>
+    <text x="183" y="323.42" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">现象与验收条件</text>
+    <rect x="52" y="411" width="262" height="118" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="183" y="463.28" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">业务知识库</text>
+    <text x="183" y="491.42" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">绘图规则与事件协议</text>
+    <rect x="52" y="579" width="262" height="118" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="183" y="631.28" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">输入数据与源码</text>
+    <text x="183" y="659.42" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">原始 JSON 和 Java</text>
+    <rect x="404" y="218" width="270" height="504" rx="12" fill="#102c46" stroke="none" stroke-width="1.7" />
+    <text x="539" y="404" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="22" text-anchor="middle" font-weight="400">CodeAgent + Skill</text>
+    <text x="539" y="462.96" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="22" text-anchor="middle" font-weight="400">提取验收条件</text>
+    <text x="539" y="492.44" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="22" text-anchor="middle" font-weight="400">选择验证工具</text>
+    <text x="539" y="521.92" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="22" text-anchor="middle" font-weight="400">定位并修改代码</text>
+    <text x="539" y="551.4" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="22" text-anchor="middle" font-weight="400">判断修复结果</text>
+    <rect x="773" y="243" width="304" height="118" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="925" y="295.28" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">Java 本地绘图</text>
+    <text x="925" y="323.42" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">生成前后两份 SVG</text>
+    <rect x="773" y="411" width="304" height="118" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="925" y="463.28" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">SVG 结构解析</text>
+    <text x="925" y="491.42" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">图元、坐标、文本与事件</text>
+    <rect x="773" y="579" width="304" height="118" rx="12" fill="#ebf2ff" stroke="none" stroke-width="1.7" />
+    <text x="925" y="631.28" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">前后差异分析</text>
+    <text x="925" y="659.42" fill="#194eaa" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">预期改动与额外变化</text>
+    <rect x="1166" y="243" width="302" height="118" rx="12" fill="#e7f7f3" stroke="none" stroke-width="1.7" />
+    <text x="1317" y="295.28" fill="#087a70" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">HTML 交互预览</text>
+    <text x="1317" y="323.42" fill="#087a70" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">模板接收完整拓扑数据</text>
+    <rect x="1166" y="411" width="302" height="118" rx="12" fill="#e7f7f3" stroke="none" stroke-width="1.7" />
+    <text x="1317" y="463.28" fill="#087a70" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">SVG 静态预览</text>
+    <text x="1317" y="491.42" fill="#087a70" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">单图结构与图元位置</text>
+    <rect x="1166" y="579" width="302" height="118" rx="12" fill="#087a70" stroke="none" stroke-width="1.7" />
+    <text x="1317" y="631.28" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">人工核验</text>
+    <text x="1317" y="659.42" fill="#ffffff" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="21" text-anchor="middle" font-weight="400">对照报告复测交互</text>
+    <polyline points="314,302.0 357,302 357,344 404,344.0" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="404.0,344.0 392.0,349.5 392.0,338.5" fill="#55728a" />
+    <polyline points="674,344.0 722,344 722,302 773,302.0" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="773.0,302.0 761.0,307.5 761.0,296.5" fill="#55728a" />
+    <polyline points="314,470.0 404,470.0" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="404.0,470.0 392.0,475.5 392.0,464.5" fill="#55728a" />
+    <polyline points="674,470.0 773,470.0" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="773.0,470.0 761.0,475.5 761.0,464.5" fill="#55728a" />
+    <polyline points="314,638.0 357,638 357,596 404,596.0" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="404.0,596.0 392.0,601.5 392.0,590.5" fill="#55728a" />
+    <polyline points="674,596.0 722,596 722,638 773,638.0" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="773.0,638.0 761.0,643.5 761.0,632.5" fill="#55728a" />
+    <polyline points="1077,302.0 1166,302.0" fill="none" stroke="#087a70" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="1166.0,302.0 1154.0,307.5 1154.0,296.5" fill="#087a70" />
+    <polyline points="1077,470.0 1166,470.0" fill="none" stroke="#087a70" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="1166.0,470.0 1154.0,475.5 1154.0,464.5" fill="#087a70" />
+    <polyline points="1077,638.0 1166,638.0" fill="none" stroke="#087a70" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="1166.0,638.0 1154.0,643.5 1154.0,632.5" fill="#087a70" />
+    <polyline points="925.0,361 925.0,411" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="925.0,411.0 919.5,399.0 930.5,399.0" fill="#55728a" />
+    <polyline points="925.0,529 925.0,579" fill="none" stroke="#55728a" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="925.0,579.0 919.5,567.0 930.5,567.0" fill="#55728a" />
+    <polyline points="1468,302.0 1490,302 1490,638 1468,638.0" fill="none" stroke="#087a70" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="1468.0,638.0 1480.0,632.5 1480.0,643.5" fill="#087a70" />
+    <polyline points="1317.0,529 1317.0,579" fill="none" stroke="#087a70" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="1317.0,579.0 1311.5,567.0 1322.5,567.0" fill="#087a70" />
+    <rect x="1166" y="730" width="302" height="59" rx="12" fill="#ffffff" stroke="#d4e1ec" stroke-width="1.7" />
+    <text x="1317" y="766.15" fill="#087a70" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="19" text-anchor="middle" font-weight="400">核对点击、提示与切图</text>
+    <polyline points="1317.0,697 1317.0,730" fill="none" stroke="#087a70" stroke-width="2.3" stroke-linejoin="round" />
+    <polygon points="1317.0,730.0 1311.5,718.0 1322.5,718.0" fill="#087a70" />
+    <text x="54" y="767.15" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="19" text-anchor="start" font-weight="400">交互模板将 List&lt;TopoData&gt; 填入 ${topoData}，静态视图按 data[].image 逐张查看。</text>
+    <rect x="52" y="840" width="1416" height="52" rx="9" fill="#f2f6fa" stroke="none" stroke-width="1.7" />
+    <text x="760" y="872.65" fill="#49637a" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-size="19" text-anchor="middle" font-weight="400">验证边界     /     事件配置可以静态检查。能否点中、点击后展示什么，需要在前台组件中实际操作。</text>
+</svg>
