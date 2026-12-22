@@ -115,20 +115,19 @@ python svg_tool.py export examples/layers.svg --group G009 -o mux.json --html mu
 实际图用 examples/after.svg。只给出结论、覆盖数量、异常证据和待确认项。
 ```
 
-**独立安装**　在工具根目录运行以下命令。目标参数为你的 CodeAgent 实际加载的技能父目录，示例路径按需替换。
+**自动安装或更新**　在本地 `svg-tool` 工程根目录运行一条命令。以后拿到新版工程，重复执行同一条命令即可。
 
 ```bash
-python install_skill.py "D:\CodeAgent\skills"
+python install_skill.py
 ```
 
-会生成含完整命令行工具的 `topology-verify` 文件夹。已有同名目录时停止，避免覆盖。省略路径则生成到工程的 `local/skills/topology-verify`，可整体移到内网。若直接复制工程的 `skills/topology-verify` 子目录会缺少根目录的解析工具。运行需要 Python 3.9+，不依赖浏览器、服务、API Key 或额外的 Python 包。
+Windows 默认安装到 `%USERPROFILE%\.agents\skills\topology-verify`，其他系统使用 `~/.agents/skills/topology-verify`。脚本只使用本地工程文件，无需联网，不会自动拉取 GitHub。需要 Python 3.9+，无需额外的 Python 包。
 
-**升级已有独立安装**　更新工程后，指定 CodeAgent 实际加载的技能父目录。升级前，安装器会将旧版完整备份到技能父目录旁的隐藏目录，并打印备份位置。新版覆盖自带脚本和说明，保留单独添加的知识库等文件。需要对上级目录有写权限。直接加载工程中 SKILL.md 的用户只需更新工程。
+- 首次运行会创建目录并安装完整的解析工具。已有版本与本地工程一致时直接跳过。
+- 有变化时会先完整备份旧目录，打印备份位置，再更新自带的脚本和说明。单独添加的知识库文件会保留。直接修改过的自带文件可从备份找回。
+- 手动复制过工程里的 `skills/topology-verify` 时，脚本会补齐缺失的工具。遇到无法识别的同名目录会停止，避免误覆盖。
 
-```bash
-git pull --ff-only
-python install_skill.py "D:\CodeAgent\skills" --update
-```
+如需改用其他技能父目录，可运行 `python install_skill.py "D:\CodeAgent\skills"`。原有的 `--update` 参数仍可用，表示仅升级已有安装。
 
 **核对演示**　[MML 回显](examples/verify/result.mml.txt) 和 [JSON](examples/verify/input.json) 是等价的合成输入，任选其一。[演示规则](examples/verify/rules.md) 仅用于这组样本。对 [before.svg](examples/before.svg) 应有 7 条规则通过。对 [after.svg](examples/after.svg) 应定位到 R07，P1 提示使用了合并损耗 2.36 dB，而规则要求单点损耗 1.12 dB。
 

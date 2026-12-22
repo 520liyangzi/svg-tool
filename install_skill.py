@@ -1,4 +1,4 @@
-"""Assemble a portable topology-verify folder from the current offline CLI."""
+"""Install or refresh a standalone topology-verify from this local checkout."""
 import argparse
 from pathlib import Path
 import shutil
@@ -15,6 +15,13 @@ RESOURCES = ("SKILL.md", "references/svg-tool.md", "scripts/scan.py",
 # Keep a fixed allowlist. Never ship templates/topology.html, user data or history.
 MODULES = ("svg_tool.py", "reader.py", "inspector.py", "templates.py", "group_index.py",
            "group_svg.py", "geom.py", "compare.py", "report.py", "single.py")
+
+
+def managed_files():
+    for name in RESOURCES:
+        yield BASE / "skills" / NAME / name, Path(name)
+    for name in MODULES:
+        yield BASE / name, Path("scripts") / name
 
 
 def reject_link(path):
@@ -43,10 +50,13 @@ def check_installation(destination):
             if entry.is_dir():
                 pending.append(entry)
     skill = destination / "SKILL.md"
-    required = ("scripts/scan.py", "scripts/svg_tool.py", "scripts/parse_opt_path_mml.py")
-    if (not skill.is_file() or not all((destination / f).is_file() for f in required)
-            or skill.read_bytes().splitlines()[:2] != [b"---", b"name: topology-verify"]):
-        raise OSError(f"未识别为 {NAME} 独立安装，拒绝更新：{destination}")
+    # Older installs may lack the MML parser. A manually copied skill lacks the CLI.
+    markers = ("scripts/svg_tool.py", "references/svg-tool.md")
+    if (not skill.is_file() or not (destination / "scripts/scan.py").is_file()
+            or not any((destination / f).is_file() for f in markers)
+            or skill.read_bytes().removeprefix(b"\xef\xbb\xbf").splitlines()[:2]
+            != [b"---", b"name: topology-verify"]):
+        raise OSError(f"未识别为 {NAME}，拒绝更新：{destination}")
 
 
 def replace_installation(staging, destination):
@@ -78,19 +88,21 @@ def install(parent, *, update=False):
     destination = parent / NAME
     if update:
         check_installation(destination)
+        if all((destination / rel).is_file() and (destination / rel).read_bytes() == source.read_bytes()
+               for source, rel in managed_files()):
+            print("已与本地工程一致，无需更新。")
+            return destination
     elif destination.exists() or destination.is_symlink():
-        raise FileExistsError(f"{destination} 已存在，未覆盖。升级已有安装请显式添加 --update。")
+        raise FileExistsError(f"{destination} 已存在，未覆盖。")
     parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=parent.parent if update else parent, prefix=".topology-") as tmp:
         staging = Path(tmp) / NAME
         if update:
             shutil.copytree(destination, staging)
-        for filename in RESOURCES:
-            target = staging / filename
+        for source, rel in managed_files():
+            target = staging / rel
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(BASE / "skills" / NAME / filename, target)
-        for filename in MODULES:
-            shutil.copyfile(BASE / filename, staging / "scripts" / filename)
+            shutil.copyfile(source, target)
         if update:
             replace_installation(staging, destination)
         else:
@@ -99,17 +111,20 @@ def install(parent, *, update=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="将独立可用的 topology-verify 复制到指定的技能目录")
-    parser.add_argument("directory", type=Path, nargs="?", default=BASE/"local"/"skills",
-                        help="CodeAgent 的 skills 父目录，默认在本工程 local/skills 下生成可复制版本")
-    parser.add_argument("--update", action="store_true", help="完整备份已有独立安装并升级，保留自定义文件")
+    parser = argparse.ArgumentParser(description="从本地工程自动安装或更新 topology-verify")
+    parser.add_argument("directory", type=Path, nargs="?", default=Path.home() / ".agents" / "skills",
+                        help="技能父目录，默认使用当前用户的 ~/.agents/skills")
+    parser.add_argument("--update", action="store_true", help="仅升级已有安装，未安装时退出")
     args = parser.parse_args()
     try:
-        folder = install(args.directory, update=args.update)
+        parent = args.directory.expanduser()
+        destination = parent / NAME
+        update = args.update or destination.exists() or destination.is_symlink()
+        folder = install(parent, update=update)
     except OSError as exc:
         print(f"安装未完成。{exc}", file=sys.stderr)
         return 1
-    print(f"技能目录已生成\n{folder}\n请在 CodeAgent 中加载此目录中的 SKILL.md。")
+    print(f"{NAME} 已就绪\n{folder}")
     return 0
 
 
