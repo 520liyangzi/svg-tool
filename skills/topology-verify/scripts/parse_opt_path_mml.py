@@ -72,7 +72,14 @@ def from_mml(text, issues=None):
         if count:
             expected = int(count[1])
             if not problem and expected != len(items):
-                problem = f"结果计数为 {expected}，实际解析 {len(items)} 行"
+                mismatch = f"结果计数为 {expected}，实际解析 {len(items)} 行"
+                if active.endswith("Nodes"):
+                    # Some replies count distinct nodes. Keep every measurement in input order.
+                    distinct = len({row["nodeNumber"] for row in items})
+                    if expected != distinct:
+                        problem = f"{mismatch}，含 {distinct} 个不同节点编号"
+                else:
+                    problem = mismatch
             if not problem:
                 sections[active] = items
             elif issues is not None:

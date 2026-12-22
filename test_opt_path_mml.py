@@ -59,6 +59,44 @@ class OptPathMmlTests(unittest.TestCase):
     def test_chinese_stdin_exact_schema(self):
         self.assert_reply(SUCCESS + DETAIL + ONE + DIAGNOSIS, CURRENT)
 
+    def test_node_count_preserves_every_fault_row_in_both_modes(self):
+        numbers = [1, 2, 3, 4, 4, 4, 4, 5, 6, 7, 8, 9]
+        reply = SUCCESS + "本次下行光路质量探测详细信息\n"
+        for i, number in enumerate(numbers):
+            kind = "光纤  光纤弯折" if number == 4 else "连接器  无"
+            reply += f"{number}  {kind}  {997+i}  -42.00  0.00\n"
+        reply += "(结果个数 = 9)\n本次上行光路质量探测详细信息\n"
+        reply += "".join(f"{i}  连接器  无  {i*50}  --  --\n" for i in range(1, 9))
+        reply += "(结果个数 = 8)\n"
+        for args in MODES:
+            stdout, stderr = self.invoke(reply, *args, "--check")
+            self.assertEqual(stderr, "")
+            result = json.loads(stdout)
+            down = result["downlinkNodes"]
+            self.assertEqual([r["nodeNumber"] for r in down], numbers)
+            self.assertEqual([r["distance"] for r in down if r["nodeNumber"] == 4],
+                             [1000, 1001, 1002, 1003])
+            self.assertEqual([r["nodeNumber"] for r in result["uplinkNodes"]], list(range(1, 9)))
+
+    def test_either_node_count_is_valid_but_diagnosis_counts_rows_only(self):
+        reply = SUCCESS + DETAIL + ONE + """Current Uplink Optical Path Quality Detection Details
+31  Optical Fiber  Bend  10  --  --
+7   Optical Fiber  Bend  20  --  --
+31  Optical Fiber  Bend  30  --  --
+(Number of results = {count})
+"""
+        advice = DIAGNOSIS.replace("检查连接器 A", "检查连接器 A\n检查连接器 A")
+        for count in (2, 3):
+            stdout, stderr = self.invoke(reply.format(count=count) + advice, "--verify", "--check")
+            result = json.loads(stdout)
+            self.assertEqual([r["nodeNumber"] for r in result["uplinkNodes"]], [31, 7, 31])
+            self.assertIsNone(result["uplinkDiagnosis"])
+            self.assertEqual(stderr.split()[0], "uplinkDiagnosis")
+        stdout, stderr = self.invoke(reply.format(count=4) + DIAGNOSIS, "--verify", "--check")
+        self.assertEqual(json.loads(stdout), CURRENT)
+        for item in ("uplinkNodes", "结果计数为 4", "实际解析 3 行", "2 个不同节点编号"):
+            self.assertIn(item, stderr)
+
     def test_unicode_padding_tabs_and_collapsed_chinese_table(self):
         for space in ("\u00a0\u00a0", "\u3000\u3000", " \u2002", "\t", " \t  ", " "):
             with self.subTest(space=repr(space)):
