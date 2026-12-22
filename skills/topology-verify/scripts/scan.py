@@ -1,4 +1,4 @@
-"""Compact, read-only first pass through svg-tool. No business rules here."""
+"""Read-only SVG evidence, as a bounded batch or a short preview."""
 import argparse
 from pathlib import Path
 import sys
@@ -34,13 +34,54 @@ SECTIONS = {
 }
 
 
-def scan(path, selector, limit):
+# Keep column names once per table. Use the existing reader's event data,
+# including the original array index and owner, rather than a tip preview.
+BATCH_FIELDS = {
+    "groups": "uid,parent,label,original_id,hidden",
+    "icons": SECTIONS["icons"] + ",parent_icon,parent,tag",
+    "events": "uid,group_uid,owner,index,containing_icon,data,path",
+    "texts": SECTIONS["texts"] + ",icon,events,parent",
+    "links": SECTIONS["links"] + ",hidden,tag,parent",
+    "shapes": SECTIONS["shapes"] + ",hidden,parent",
+    "check": SECTIONS["check"]
+}
+ROW_BUDGET = 64 * 1024
+
+
+def batch_tables(data):
+    remaining = ROW_BUDGET
+    tables = {}
+    complete = True
+    for section, names in BATCH_FIELDS.items():
+        source = {"groups": "group_tree", "check": "checks"}.get(section, section)
+        records = data[source]
+        if not records:
+            continue
+        fields = names.split(",")
+        rows = []
+        table = tables[section] = dict(total=len(records), fields=fields, rows=rows)
+        for record in records:
+            row = [record.get(key) for key in fields]
+            size = len(dumps(row).encode("utf-8")) + 1
+            if size > remaining:
+                table["next_offset"] = len(rows)
+                complete = False
+                break
+            remaining -= size
+            rows.append(row)
+    return dict(complete=complete, tables=tables)
+
+
+def scan(path, selector=None, limit=8, *, batch=False):
     doc = Inspector(Source(path))
     data = scope_data(doc, resolve_group(doc, selector)) if selector else doc.data
     summary = data["summary"]
     out = {k: summary[k] for k in ("file", "canvas", "scope", "layer_count", "group_count",
                                     "icon_count", "event_count", "text_count", "link_candidates",
                                     "shape_count", "checks") if k in summary}
+    if batch:
+        out.update(batch_tables(data))
+        return out
     parser = args_parser()
     for section, fields in SECTIONS.items():
         opts = parser.parse_args([section, "--limit", str(limit), "--fields", fields, "--", str(path)])
@@ -62,15 +103,17 @@ def scan(path, selector, limit):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="用 svg-tool 提取分组、图元、事件、文本、几何与告警的首批证据")
+    parser = argparse.ArgumentParser(description="用 svg-tool 提取分组、图元、事件、文本、几何与告警")
     parser.add_argument("file", type=Path)
     parser.add_argument("--group", help="只看该分组及子组，沿用原图编号")
-    parser.add_argument("--limit", type=int, default=8, help="每类首批条数，1–50，默认 8")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--limit", type=int, default=8, help="每类预览条数，1–50，默认 8")
+    mode.add_argument("--batch", action="store_true", help="一次取出紧凑表和事件内容，超出行预算时标出续读偏移")
     args = parser.parse_args()
     if not 1 <= args.limit <= 50:
         parser.error("--limit 取值为 1 到 50")
     try:
-        print(dumps(scan(args.file, args.group, args.limit)))
+        print(dumps(scan(args.file, args.group, args.limit, batch=args.batch)))
     except (ValueError, ET.ParseError, OSError, zipfile.BadZipFile, RuntimeError, OverflowError) as exc:
         print(dumps({"error": str(exc)}), file=sys.stderr)
         return 2

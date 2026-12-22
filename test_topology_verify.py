@@ -62,6 +62,62 @@ class TopologyVerifyTests(unittest.TestCase):
         self.assertEqual(more["items"][0], dict(uid="T009", text="8"+"文"*170))
         self.assertFalse(more["more"])
 
+    def test_batch_joins_inherited_events_beyond_preview(self):
+        source = self.work / "many.svg"
+        items = []
+        for i in range(12):
+            obj = dict(type="messageTip", id=f"p{i}", messageTipDesc={"text": f"{i}" + "长"*180})
+            payload = json.dumps([obj, dict(type="toggle", groupId=f"p{i}")], ensure_ascii=False)
+            items.append(f"""<g data-instance-id="p{i}" data-info='{payload}'>
+                          <g class="static"><svg data-icon="p" width="5" height="5"/></g>
+                          <text>{i}</text></g>""")
+        source.write_text("<svg>" + "".join(items) + "</svg>", encoding="utf-8")
+        result = self.invoke(self.scan, source, "--batch")
+        self.assertEqual(result, self.invoke(BASE / "skills" / NAME / "scripts" / "scan.py",
+                                             source, "--batch"))
+        self.assertTrue(result["complete"])
+        def last_row(section, index=-1):
+            table = result["tables"][section]
+            self.assertEqual(table["total"], len(table["rows"]))
+            return dict(zip(table["fields"], table["rows"][index]))
+        icon = last_row("icons")
+        self.assertEqual(icon["instance"], "p11")
+        self.assertEqual(icon["events"], ["EV023", "EV024"])
+        tip = last_row("events", -2)
+        self.assertEqual(tip["owner"], last_row("groups")["parent"])
+        self.assertEqual(tip["data"]["messageTipDesc"]["text"], "11" + "长"*180)
+        self.assertEqual(last_row("events")["index"], 1)
+        self.assertEqual(last_row("texts")["text"], "11")
+
+    def test_batch_obeys_scope_and_uses_original_uids(self):
+        source = self.examples / "layers.svg"
+        result = self.invoke(self.scan, source, "--batch", "--group", "DETECTING")
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["scope"]["label"], "otdr-detect DETECTING")
+        self.assertNotIn("链路正常", str(result))
+        table = result["tables"]["events"]
+        event = dict(zip(table["fields"], table["rows"][0]))
+        detail = self.invoke(self.cli, "detail", source, "--id", event["uid"])
+        self.assertEqual(event["data"], detail["data"])
+        self.assertEqual(event["owner"], detail["owner"])
+
+    def test_batch_large_row_is_deferred_without_losing_the_following_table(self):
+        source = self.work / "large.svg"
+        label = "文"*24000
+        source.write_text(f"<svg><text>{label}</text><line x1='1' x2='2'/></svg>",
+                          encoding="utf-8")
+        result = self.invoke(self.scan, source, "--batch")
+        self.assertFalse(result["complete"])
+        texts = result["tables"]["texts"]
+        self.assertEqual(texts["total"], 1)
+        self.assertEqual(texts["rows"], [])
+        self.assertEqual(texts["next_offset"], 0)
+        self.assertEqual(len(result["tables"]["links"]["rows"]), 1)
+        more = self.invoke(self.cli, "texts", source, "--offset", str(texts["next_offset"]),
+                           "--fields", ",".join(texts["fields"]))
+        self.assertEqual(more["items"][0]["text"], label)
+        self.assertFalse(more["more"])
+
     def test_example_losses_are_distinct(self):
         rules_input = json.loads((self.examples / "verify" / "input.json").read_text(encoding="utf-8"))
         mml = (self.examples / "verify" / "result.mml.txt").read_text(encoding="utf-8")

@@ -105,7 +105,7 @@ python svg_tool.py export examples/layers.svg --group G009 -o mux.json --html mu
 
 ## 用 topology-verify 验图
 
-给 CodeAgent 三份材料即可。原始数据支持直接粘贴的 MML 回显、JSON、日志及表格。另附已审核的绘图规则、实际 SVG 或单图 ZIP。原始数据由 AI 按内容解析，图形证据由 svg-tool 提取。输入可留在内网。
+给 CodeAgent 三份材料即可。原始数据支持 MML 回显、JSON、日志及表格。另附已审核的绘图规则、实际 SVG 或单图 ZIP。DSP OPTPATHQUALITYDET 回显由本地 Python 解析，其他输入按内容识别。AI 根据原始事实和规则推导预期，再与 svg-tool 拆解出的图形证据核对。输入可留在内网。
 
 **直接使用**　让本机 CodeAgent 读取 [SKILL.md](skills/topology-verify/SKILL.md) 并按指令执行。以下是一条可直接试用的请求。
 
@@ -125,7 +125,21 @@ python install_skill.py "D:\CodeAgent\skills"
 
 **核对演示**　[MML 回显](examples/verify/result.mml.txt) 和 [JSON](examples/verify/input.json) 是等价的合成输入，任选其一。[演示规则](examples/verify/rules.md) 仅用于这组样本。对 [before.svg](examples/before.svg) 应有 7 条规则通过。对 [after.svg](examples/after.svg) 应定位到 R07，P1 提示使用了合并损耗 2.36 dB，而规则要求单点损耗 1.12 dB。
 
-独立检查取证脚本可运行 `python -B skills/topology-verify/scripts/scan.py examples/after.svg`。它默认每类取 8 条，AI 负责按需翻页和业务判断。未核实的规则列为待确认。仅当复杂坐标缺计算依据且已明确许可时可读取对应 Java 方法。静态验收不执行 MML 或前台点击。
+### OTDR 验收
+
+将中英文 DSP OPTPATHQUALITYDET 单条回显保存为 UTF-8 文件。下面的命令在工程根目录执行，独立安装时改用安装目录内的 `scripts` 路径。
+
+```bash
+python skills/topology-verify/scripts/parse_opt_path_mml.py mml.txt
+python skills/topology-verify/scripts/parse_opt_path_mml.py mml.txt --verify
+python -B skills/topology-verify/scripts/scan.py actual.svg --batch
+```
+
+第一条命令可单独使用，省略文件名时从标准输入读。输出为 retCode 和本次、上次、上下行的节点与诊断建议共八个数组。节点表按六列读取，列间至少两个空格或制表符。保留原始节点顺序及反射率、损耗的字符串精度。脚本仅解析已有回显，不下发命令。
+
+验图只需后两条命令，由 CodeAgent 自动调用。`--verify` 多输出 sections 和 warnings，rowLines 可追溯原文。缺段和明确 0 条要区别处理。单个文件内有多条 RETCODE 或重复段落时，先确认批次并分开处理。上下行反转、合并、补位、建议和图层条件以审核过的规则为准。报告列出下行链路、上行链路、处理建议，再给异常及待确认项。
+
+`--batch` 一次输出分组、图元、文本、连接、形状、告警和事件的绑定与内容。各表按 fields 对应 rows，行数据共用 64 KiB 预算。若 complete 为 false，按[局部取证说明](skills/topology-verify/references/svg-tool.md)补读带 next_offset 的分类。不带 --batch 时仍为每类 8 条的快速预览。仅当复杂坐标缺计算依据且已明确许可时可读取相关 Java 方法。静态验收不验证实际点击或 Canvas 渲染。
 
 ## 命令行与 AI 集成
 

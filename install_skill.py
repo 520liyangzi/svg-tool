@@ -8,7 +8,8 @@ from tempfile import TemporaryDirectory
 
 BASE = Path(__file__).resolve().parent
 NAME = "topology-verify"
-RESOURCES = ("SKILL.md", "references/svg-tool.md", "scripts/scan.py", "agents/openai.yaml")
+RESOURCES = ("SKILL.md", "references/svg-tool.md", "scripts/scan.py",
+             "scripts/parse_opt_path_mml.py", "agents/openai.yaml")
 # Keep a fixed allowlist. Never ship templates/topology.html, user data or history.
 MODULES = ("svg_tool.py", "reader.py", "inspector.py", "templates.py", "group_index.py",
            "group_svg.py", "geom.py", "compare.py", "report.py", "single.py")
