@@ -33,7 +33,7 @@ def snapshot_path(token):
     return Path(tempfile.gettempdir()) / (PREFIX + token + ".json")
 
 
-def save_snapshot(records):
+def save_snapshot(records, *, case=None):
     token = secrets.token_hex(16)
     path = snapshot_path(token)
     now = time.time()
@@ -52,14 +52,17 @@ def save_snapshot(records):
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
-            out.write(dumps(dict(created=now, files=records)))
+            snapshot = dict(created=now, files=records)
+            if case is not None:
+                snapshot["case"] = case
+            out.write(dumps(snapshot))
     except Exception:
         path.unlink(missing_ok=True)
         raise
     return token
 
 
-def load_snapshot(token):
+def load_snapshot(token, *, include_case=False):
     path = snapshot_path(token)
     if not path.is_file() or path.is_symlink():
         raise ValueError("找不到快照，请重新提取摘要")
@@ -71,7 +74,10 @@ def load_snapshot(token):
     for idx, item in snapshot["files"].items():
         if item["stamp"] != stamp(Path(item["source"])):
             raise ValueError(idx + " 原文件已变化，请重新提取摘要")
-    return snapshot["files"]
+    for source, version in snapshot.get("case", {}).get("inputs", {}).items():
+        if stamp(Path(source)) != version:
+            raise ValueError("目录输入已变化，请重新验图")
+    return snapshot if include_case else snapshot["files"]
 
 
 def capture(doc, data, graph):
@@ -178,7 +184,7 @@ def summarize(doc, data, catalog, full=False):
     return "OTDR", dumps(context) + "\n" + text, graph
 
 
-def inspect_files(paths, group, full=False):
+def inspect_files(paths, group, full=False, *, tolerate_bad_svg=False):
     # Snapshot queries do not import the SVG parser or report generators.
     from scan import Inspector, Source, resolve_group, scope_data
     from otdr_routes import catalog_for, restrict_dialogs
@@ -186,16 +192,27 @@ def inspect_files(paths, group, full=False):
     for path in paths:
         path = Path(path).absolute()
         before = stamp(path)
-        doc = Inspector(Source(path))
+        try:
+            doc = Inspector(Source(path))
+        except (ET.ParseError, ValueError, OSError, OverflowError, RecursionError):
+            if not tolerate_bad_svg:
+                raise
+            prepared.append((path, before, None, None))
+            continue
         if stamp(path) != before:
             raise ValueError("读取期间文件发生变化，请重新提取")
         data = scope_data(doc, resolve_group(doc,group)) if group else doc.data
         restrict_dialogs(data)
         prepared.append((path, before, doc, data))
-    catalog = catalog_for([doc for _,_,doc,_ in prepared])
+    catalog = catalog_for([doc for _,_,doc,_ in prepared if doc is not None])
     summaries, records = [], {}
     for i,(path,version,doc,data) in enumerate(prepared, 1):
         ref = f"F{i}"
+        if doc is None:
+            summaries.append(f"[{ref}] INVALID {path.name} 无法解析 SVG")
+            records[ref] = dict(source=str(path), stamp=version, file=path.name, sha256=None,
+                                mode="INVALID", scope=None, tables={name:{} for name in TABLES})
+            continue
         mode, text, graph = summarize(doc, data, catalog, full)
         summaries.append(f"[{ref}] {mode} {doc.source.name}\n{text}")
         records[ref] = dict(source=str(path), stamp=version, file=doc.source.name,

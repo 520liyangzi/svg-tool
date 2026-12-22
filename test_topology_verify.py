@@ -28,7 +28,8 @@ class TopologyVerifyTests(unittest.TestCase):
 
     def test_only_required_files_and_no_overwrite(self):
         files = {p.relative_to(self.portable).as_posix() for p in self.portable.rglob("*") if p.is_file()}
-        self.assertEqual(files, set(RESOURCES) | {"scripts/" + f for f in MODULES})
+        required = set(RESOURCES) | {"scripts/" + f for f in MODULES}
+        self.assertIn(files, (required, required | {"scripts/parse_sfp_mml.py"}))
         note = self.portable / "SKILL.md"
         note.write_text("my copy", encoding="utf-8")
         with self.assertRaises(FileExistsError):

@@ -136,7 +136,35 @@ Windows 默认安装到 `%USERPROFILE%\.agents\skills\topology-verify`，其他�
 
 **核对演示**　[MML 回显](examples/verify/result.mml.txt) 和 [JSON](examples/verify/input.json) 是等价的合成输入，任选其一。[演示规则](examples/verify/rules.md) 仅用于这组样本。对 [before.svg](examples/before.svg) 应有 7 条规则通过。对 [after.svg](examples/after.svg) 应定位到 R07，P1 提示使用了合并损耗 2.36 dB，而规则要求单点损耗 1.12 dB。
 
-### OTDR 验收
+### OTDR 多端口目录验收
+
+给 CodeAgent 一句话就能验这一批图。已配置的绘图规则继续复用。
+
+> 请用 topology-verify 验证 D:\OTDR\case01，按端口核对支持情况、波长和图数，给出光路明细适用范围及异常。
+
+**首次接入 DSP SFP**　把自己的单文件 Python 解析器存为工程下的 `local/parse_sfp_mml.py`，再执行 `python install_skill.py`。该目录已被 Git 忽略。脚本收到一个 UTF-8 回显文件的绝对路径，60 秒内将 JSON 写入标准输出，日志写到标准错误。工具只调用已安装的脚本或工程本地脚本，不执行验图目录里的代码。下面是一种可用的输出。
+
+```json
+{"ports":[
+  {"port":"0-0-1-0","wavelength":1331,"supportOtdr":true},
+  {"port":"0-0-1-1","wavelength":"1351 nm","supportOtdr":true},
+  {"port":"0-0-1-2","wavelength":null,"supportOtdr":false}
+]}
+```
+
+也可输出数组，或将端口拆成 CN、SRN、SN、PN 四列。支持标记不明时保留待确认，不根据波长猜测。没有本地脚本时仅尝试带明确端口、波长、支持标记列的简单回显表。
+
+**每次验图**　在同一目录放一份 `sfp.txt`、一份 `optpath.txt` 和若干 `.svg`，无需给图排序或按端口改名。识别本层的 UTF-8 .txt、.mml、.log 和 .json，优先按命令和表头识别。已有解析结果时可用 `sfp.json` 或 `optpath.json` 分别替换对应回显，同一类只留一份。也可以在工程根目录直接运行。
+
+```bash
+python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01"
+```
+
+- 按 SFP 端口去重，核对每个支持端口是否恰好一张图，提示缺图、重复、不支持却绘图、端口不明和波长差异。仅用 BBP 侧的端口文字匹配，可识别分开绘制的柜框槽与端口号。图号 F1、F2 只作取证索引。
+- 光路明细优先用 DSP OPTPATHQUALITYDET 命令中的 CN、SRN、SN、PN 或完整的 BBPINFO、PORT 定位。缺少端口信息时，只有支持端口唯一且无能力疑点才自动绑定。多端口归属不明时仍核对所有图的端口和波长。已知归属可加 `--port 0-0-1-0`，明确共用同份探测明细时可加 `--shared`。
+- 每份回显仅解析一次，所有图一次批量取证。目录模式的快照另含筛选后的摘要页，保留 30 分钟，不含原始回显。每页最多 3800 字节。用 `verify_case.py --page TOKEN 2` 读取下一页，用下文的 `verify_svg.py --details` 一次补查多图，均复用同一编号。`--no-cache` 只给首轮节选，不写快照。
+
+### 单独验证 OTDR 光路
 
 直接把本次 DSP OPTPATHQUALITYDET 的 UTF-8 原文件（例如 `mml.txt`）、已审规则和 SVG 或单图 ZIP 作为附件交给 CodeAgent。也可以提供它能访问的路径，文件名和目录不限。推荐给原文件，避免聊天框改变表格空白。下面的指令可直接使用。
 
@@ -161,7 +189,7 @@ python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN N01 N03 N
 
 [合成样例](examples/verify/otdr/actual.svg)故意将下行 BBP 的 defaultShow 和上行 RRU 的 defaultActive 设为 true，对应规则 4 的两处违规。使用 `--fields` 时，缺失字段省略，显式 null 或 false 原样保留。也可用 `--only icons,texts` 核对图标和文字。多图同时传入时，用 `F1:N02 F2:N05` 区分编号。补查时加 `--max-bytes` 可防止超长明细进入会话，超限只返回状态。人工排查时给首轮命令加 `--full` 可查看长摘要。
 
-本轮快照仅保存 SVG 证据和源文件标识，写入系统临时目录，30 分钟后失效，在下次创建快照时清理过期文件。源文件变化后须重新提取。禁止临时落盘时加 `--no-cache`，需要明细再加 `--select N01,N03,N05` 统一读取。更多用法见[批量取证说明](skills/topology-verify/references/svg-tool.md)。旧的 `scan.py --batch` 和 `otdr_routes.py --format ai` 可独立使用。静态验收不执行 MML 或实际点击。
+单独调用 verify_svg.py 时，快照仅保存 SVG 证据和源文件标识，写入系统临时目录，30 分钟后失效，在下次创建快照时清理过期文件。源文件变化后须重新提取。禁止临时落盘时加 `--no-cache`，需要明细再加 `--select N01,N03,N05` 统一读取。更多用法见[批量取证说明](skills/topology-verify/references/svg-tool.md)。旧的 `scan.py --batch` 和 `otdr_routes.py --format ai` 可独立使用。静态验收不执行 MML 或实际点击。
 
 ## 命令行与 AI 集成
 

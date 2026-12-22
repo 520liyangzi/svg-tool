@@ -1,0 +1,180 @@
+"""One directory, two synthetic replies and public SVG fixtures."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from install_skill import BASE, NAME, install
+
+
+SCRIPTS = BASE / "skills" / NAME / "scripts"
+DEMO = BASE / "examples" / "verify" / "otdr"
+
+
+class CaseTests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.folder = self.root / "案例 A"
+        self.folder.mkdir()
+        self.cache = self.root / "cache"
+        self.cache.mkdir()
+        self.scripts = SCRIPTS
+        self.sfp = self.folder / "sfp.json"
+        self.opt = self.folder / "第二份.mml"
+        self.command()
+        self.ports((1, 1331, True), (2, 1331, True), (3, 1351, False))
+
+    def command(self, params=""):
+        text = (DEMO / "input.mml.txt").read_text(encoding="utf-8")
+        self.opt.write_text(text.replace("DET;", "DET" + params + ";")
+                            + "\n上次下行光路质量探测诊断结果分析\nHISTORY\n(结果个数 = 1)\n",
+                            encoding="utf-8")
+
+    def ports(self, *rows):
+        self.sfp.write_text(json.dumps({"ports": [
+            dict(port=f"0-0-1-{i}", wavelength=w, supportOtdr=ok, unused="PRIVATE")
+            for i, w, ok in rows]}), encoding="utf-8")
+
+    def draw(self, file, pn, wave=1331):
+        svg = (DEMO / "actual.svg").read_text(encoding="utf-8")
+        svg = svg.replace(">BBP</text>", f">BBP 0-0-1-{pn} {wave}nm</text>")
+        (self.folder / file).write_text(svg, encoding="utf-8")
+
+    def run_cli(self, *args, details=False, expected=0):
+        env = dict(os.environ, TMPDIR=str(self.cache), TEMP=str(self.cache), TMP=str(self.cache))
+        env.pop("PYTHONPATH", None)
+        script = self.scripts / ("verify_svg.py" if details else "verify_case.py")
+        result = subprocess.run([sys.executable, "-B", script, *args], cwd=self.root, env=env,
+                                capture_output=True, encoding="utf-8")
+        self.assertEqual(result.returncode, expected, result.stderr)
+        self.assertLessEqual(len(result.stdout.encode()), 3800)
+        for hidden in ("PRIVATE", "HISTORY"):
+            self.assertNotIn(hidden, result.stdout + result.stderr)
+        return result.stderr if expected else result.stdout
+
+    def summary(self, *opts):
+        first = self.run_cli(self.folder, *opts)
+        header, pages, body = first.split("\n", 2)
+        token = header.split()[1]
+        for n in range(2, int(pages.split("/")[-1]) + 1):
+            body += self.run_cli("--page", token, str(n)).split("\n", 2)[2]
+        return token, body
+
+    def test_port_not_file_order_or_wavelength_and_batched_evidence(self):
+        self.draw("0-0-1-1.svg", 2)
+        self.draw("z.svg", 1)
+        self.command(":CN=0, SRN=0,SN=1,PN=01")
+        token, body = self.summary()
+        self.assertIn("唯一匹配 2", body)
+        self.assertIn("命令端口 0-0-1-1 → F2", body)
+        self.assertIn('[F2] OTDR', body)
+        self.assertNotIn('[F1] OTDR', body)
+        self.assertIn('EV001[S1]', body)
+        self.assertIn('下行链路', body)
+        self.assertIn('[2,"下行","连接器","损耗过大",85,"-42.0","3.8"]', body)
+        self.assertIn('["0-0-1-3",false,"1351",[],[]]', body)
+        detail = self.run_cli("--details", token, "F1:N01", "F2:N01", "--only", "texts",
+                              "--fields", "text", "--max-bytes", "3800", details=True)
+        self.assertEqual(set(json.loads(detail)), {"F1", "F2"})
+        self.assertIn("BBP 0-0-1-2", detail)
+        self.assertIn("BBP 0-0-1-1", detail)
+        snapshot, = self.cache.glob("*.json")
+        for hidden in ("PRIVATE", "HISTORY", "DSP OPTPATHQUALITYDET;"):
+            self.assertNotIn(hidden, snapshot.read_text(encoding="utf-8"))
+        self.ports((2, 1310, True))
+        self.assertIn("已变化", self.run_cli("--page", token, "1", expected=2))
+        self.assertIn("已变化", self.run_cli("--details", token, "F1:N01", details=True, expected=2))
+
+    def test_no_automatic_broadcast_and_explicit_scope(self):
+        self.draw("a.svg", 1)
+        self.draw("b.svg", 2, 1351)
+        _, result = self.summary()
+        self.assertIn('未绑定', result)
+        self.assertIn('波长不符，预期 1331 nm', result)
+        self.assertNotIn("损耗过大", result)
+        _, result = self.summary("--port", "0-0-1-2")
+        self.assertIn('指定端口 0-0-1-2 → F2', result)
+        self.assertNotIn('[F1] OTDR', result)
+        _, result = self.summary("--shared")
+        self.assertEqual(result.count("Nodes fields="), 1)
+        for ref in ("F1", "F2"):
+            self.assertIn(f'[{ref}] OTDR', result)
+
+    def test_differences_and_unknown_evidence(self):
+        self.draw("a.svg", 1)
+        self.draw("b.svg", 1)
+        self.draw("c.svg", 3)
+        self.draw("d.svg", 4)
+        _, result = self.summary()
+        for issue in ("缺图", "同端口重复图", "不支持 OTDR 却绘图", "SFP 未列出", "未绑定"):
+            self.assertIn(issue, result)
+        (self.folder / "broken.svg").write_bytes(b"<svg>")
+        _, result = self.summary()
+        self.assertIn("无法解析 SVG", result)
+        self.assertIn("存在端口不明", result)
+        self.assertNotIn("缺图", result)
+        self.assertIn("同端口重复图", result)
+
+    def test_conflicting_capability_and_wavelength_missing(self):
+        self.draw("a.svg", 1)
+        self.ports((1, None, True), (2, 1310, True), (2, 1310, False), (3, 1550, None))
+        result = self.run_cli(self.folder, "--no-cache")
+        self.assertIn("预期波长待确认", result)
+        self.assertIn("SFP 记录冲突", result)
+        self.assertIn("能力待确认 2", result)
+        self.assertIn("未绑定", result)
+        self.assertFalse(list(self.cache.iterdir()))
+
+    def test_no_images_and_failed_measurement(self):
+        self.ports((1, 1331, True), (1, 1331, True))
+        _, result = self.summary()
+        self.assertIn("缺图", result)
+        self.assertIn("支持 OTDR 1 个", result)
+        self.draw("a.svg", 1)
+        self.opt.write_text("DSP OPTPATHQUALITYDET;\nRETCODE = 9", encoding="utf-8")
+        _, result = self.summary()
+        self.assertIn("查询失败 retCode=9", result)
+        self.assertIn("唯一匹配 1", result)
+        self.assertNotIn("下行链路", result)
+
+    def test_partial_or_conflicting_target_cannot_route_by_unique_port(self):
+        self.draw("a.svg", 1)
+        self.ports((1, 1331, True))
+        for query in (":CN=0,SRN=0,SN=1,PN=1a", ":SRN=0,SN=1,PN=9", ":BBPINFO=0-0-1-2"):
+            self.command(query)
+            result = self.run_cli(self.folder)
+            self.assertIn("未绑定", result)
+            self.assertNotIn("下行链路", result)
+        self.command(':BBPINFO="0-0-1-1"')
+        self.assertIn("冲突", self.run_cli(self.folder, "--port", "0-0-1-2"))
+
+    def test_standalone_two_mml_one_script_call_across_pages(self):
+        self.scripts = install(self.root / "独立 Agent" / "skills") / "scripts"
+        self.draw("a.svg", 1)
+        self.sfp.unlink()
+        (self.folder / "one.mml").write_text("DSP SFP;\nRETCODE = 0\nPRIVATE", encoding="utf-8")
+        parser = self.scripts / "parse_sfp_mml.py"
+        parser.write_text("""import sys, json
+from pathlib import Path
+assert Path(sys.argv[1]).name == "one.mml"
+with Path('calls').open('a') as stream:
+    stream.write('1')
+print(json.dumps([dict(cn=0,srn=0,sn=1,pn=i,wavelength=1331,otdr=(i==1)) for i in range(150)]))
+""", encoding="utf-8")
+        token, result = self.summary()
+        self.assertIn('["0-0-1-149",false', result)
+        self.assertIn("唯一支持端口 0-0-1-1 → F1", result)
+        self.assertIn("下行链路", result)
+        self.assertIn("PAGE 2/", self.run_cli("--page", token, "2"))
+        self.assertEqual((self.scripts / "calls").read_text(), "1")
+        self.draw("new.svg", 2)
+        self.assertIn("已变化", self.run_cli("--page", token, "2", expected=2))
+
+
+if __name__ == "__main__":
+    unittest.main()

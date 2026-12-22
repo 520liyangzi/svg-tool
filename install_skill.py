@@ -11,6 +11,8 @@ BASE = Path(__file__).resolve().parent
 NAME = "topology-verify"
 RESOURCES = ("SKILL.md", "references/svg-tool.md", "scripts/scan.py",
              "scripts/parse_opt_path_mml.py", "scripts/otdr_routes.py",
+             "scripts/verify_case.py", "scripts/case_files.py",
+             "scripts/sfp_input.py", "scripts/port_evidence.py",
              "scripts/verify_svg.py", "agents/openai.yaml")
 # Keep a fixed allowlist. Never ship templates/topology.html, user data or history.
 MODULES = ("svg_tool.py", "reader.py", "inspector.py", "templates.py", "group_index.py",
@@ -22,6 +24,11 @@ def managed_files():
         yield BASE / "skills" / NAME / name, Path(name)
     for name in MODULES:
         yield BASE / name, Path("scripts") / name
+    # Optional user-owned parser lives outside the tracked repository files.
+    sfp = BASE / "local" / "parse_sfp_mml.py"
+    if sfp.is_file():
+        reject_link(sfp)
+        yield sfp, Path("scripts") / sfp.name
 
 
 def reject_link(path):
