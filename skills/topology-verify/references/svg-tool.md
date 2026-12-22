@@ -7,16 +7,16 @@ V 为本技能 scripts/verify_svg.py 的绝对路径。TOKEN 为摘要首行的�
 在核对完整份摘要后，把疑点和缺字段去重合并。每次调用可混用节点、图元、事件、文字、分组及分类。多图时每个选择器都加 F1: 或 F2:。
 
 ```bash
-python -B "<V>" --details TOKEN N02 N05 EV003 --only events --fields owner,path,data.id,data.toggleDesc.filterValue
-python -B "<V>" --details TOKEN F1:N02 F2:N03 --only icons,texts --fields dataIcon,templateSource,bbox,text,anchor,path
-python -B "<V>" --details TOKEN N03 N05 G002
-python -B "<V>" --details TOKEN events --fields type,owner,data.messageTipDesc.defaultShow,data.toggleDesc.defaultActive
+python -B "<V>" --details TOKEN N02 N05 EV003 --only events --fields owner,data.id,data.toggleDesc.filterValue --max-bytes 3800
+python -B "<V>" --details TOKEN F1:N02 F2:N03 --only icons,texts --fields dataIcon,templateSource,bbox,text,anchor --max-bytes 3800
+python -B "<V>" --details TOKEN G002 --only groups --fields group.label,group.stats --max-bytes 3800
+python -B "<V>" --details TOKEN events --only events --fields type,owner,data.messageTipDesc.defaultShow,data.toggleDesc.defaultActive --max-bytes 3800
 ```
 
 - N 关联对应图元、文字、路径和节点级事件。查全局按钮直接用 EV 编号。G 可查分组及直属绑定，分组的 children 指向直属子对象。按名称不唯一时用 UID 或路径。跨层事件不能随意归给本组。
 - 分类有 nodes、icons、texts、links、shapes、events、groups、checks、diagnostics。分类作选择器表示该类全部行，适合检查漏画、额外节点和整类规则。--only 指定返回分类，--fields 指定逗号分隔的字段路径。分类不同、字段不同仍可一次取并集。数组用数字下标。不存在的字段省略，显式 null 和 false 保留。
 - 摘要中未见标签不能证明事件内没有相关字段。只有规则要求时才补查相应对象。内嵌 SVG 或较长 data URI 保留签名，无法验证其原文则列待确认。diagnostics 仅作实图核对。
-- 通用表行共享 64 KiB 预算。complete=false 或存在 next_offset 时，合并未完成分类，从同一快照投影必要字段。过长内容按分类分块，不能把截断结果当完整数据。覆盖不明时列待确认。
+- 首轮所有图共享 3800 字节。PARTIAL 表示节选，不能从未展示的行推断对象缺失。D01 等为图中弹窗表，只有规则要求时才查。补查始终带 --max-bytes 3800。补查仍超限或宿主只返回持久化文件时，列出未确认的部分并结束，不打开完整输出或快照文件。
 
 ## 范围和快照
 

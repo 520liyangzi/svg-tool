@@ -37,7 +37,7 @@ class OptPathMmlTests(unittest.TestCase):
         self.assertEqual(result.returncode, expected, result.stderr)
         if expected:
             self.assertEqual(result.stdout, "")
-        else:
+        elif "--check" not in args:
             self.assertEqual(result.stderr, "")
         return result.stdout, result.stderr
 
@@ -58,6 +58,74 @@ class OptPathMmlTests(unittest.TestCase):
 
     def test_chinese_stdin_exact_schema(self):
         self.assert_reply(SUCCESS + DETAIL + ONE + DIAGNOSIS, CURRENT)
+
+    def test_unicode_padding_tabs_and_collapsed_chinese_table(self):
+        for space in ("\u00a0\u00a0", "\u3000\u3000", " \u2002", "\t", " \t  ", " "):
+            with self.subTest(space=repr(space)):
+                detail = DETAIL.replace("  ", space)
+                reply = SUCCESS + detail + "---\u00a0\u00a0---\n--- " + ONE + DIAGNOSIS
+                self.assert_reply(reply, CURRENT)
+
+    def test_english_multiword_columns_and_prefixed_counts(self):
+        reply = """RETCODE = 0
+=== Current Uplink Optical Path Quality Detection Details ===
+------　　------　　------
+2	Optical Connector	No Fault	0	--	1.20
+Total (Number  of results = 1)
+"""
+        node = dict(nodeNumber=2, type="上行", nodeType="Optical Connector", faultType="No Fault",
+                    distance=0, reflectivity="--", loss="1.20")
+        self.assert_reply(reply, dict(NO_SECTIONS, uplinkNodes=[node]))
+        self.assert_reply(reply.replace("\t", " "), NO_SECTIONS)
+
+    def test_direction_comes_from_title_even_if_advice_mentions_other_nodes(self):
+        advice = DIAGNOSIS.replace("检查连接器 A", "下行节点2、4")
+        detail = DETAIL.replace("  ", "\u3000\u3000") + "汇总（结果个数＝1）\n"
+        self.assert_reply(SUCCESS + advice + detail, dict(CURRENT, uplinkDiagnosis=["下行节点2、4"]))
+        # A damaged next heading must not lend the preceding table its count.
+        for heading in ("本次上行光路质量探测详细…", "Current Uplink Optical Path Quality Detection Det…"):
+            with self.subTest(heading=heading):
+                reply = SUCCESS + DETAIL + heading + "\n" + ONE + advice
+                self.assert_reply(reply, dict(NO_SECTIONS, uplinkDiagnosis=["下行节点2、4"]))
+
+    def test_check_keeps_stdout_and_explains_only_missing_or_invalid_sections(self):
+        uplink = DETAIL.replace("下行", "上行") + ONE
+        for args in MODES:
+            cases = [
+                (DETAIL + ONE, "uplinkNodes", "未提供本次节点表"),
+                (DETAIL + uplink, "downlinkNodes", "缺少有效的结果计数"),
+                (DETAIL + "(结果个数 = 2)\n" + uplink, "downlinkNodes", "实际解析 1 行"),
+                (DETAIL.replace("连接器", "私密  内容") + ONE + uplink, "downlinkNodes", "六列"),
+                (DETAIL.replace("  ", " ").replace("105", "1_5") + ONE + uplink, "downlinkNodes", "整数"),
+                (DETAIL + ONE + uplink + DIAGNOSIS.replace("= 1", "= 2"), "uplinkDiagnosis", "实际解析 1 行"),
+            ]
+            for section, field, reason in cases:
+                with self.subTest(args=args, field=field, reason=reason):
+                    reply = SUCCESS + section
+                    stdout, stderr = self.invoke(reply, *args, "--check")
+                    self.assertEqual(stdout, self.invoke(reply, *args)[0])
+                    self.assertIsNone(json.loads(stdout)[field])
+                    self.assertEqual(len(stderr.splitlines()), 1)
+                    self.assertTrue(stderr.startswith(field), stderr)
+                    self.assertIn(reason, stderr)
+                    self.assertNotIn("私密", stderr)
+            self.assertEqual(self.invoke(SUCCESS + DETAIL + ONE + uplink, *args, "--check")[1], "")
+
+    def test_check_cannot_expose_history_or_line_locations(self):
+        history = "上 一 次上行光路质量探测详细信息\n1  历史  无  bad  --  --\n汇总" + ONE
+        incomplete = SUCCESS + DETAIL
+        reference = self.invoke(incomplete, "--verify", "--check")
+        self.assertEqual(self.invoke(incomplete + history * 2, "--verify", "--check"), reference)
+        self.assertIn("downlinkNodes 缺少", reference[1])
+        self.assertIn("uplinkNodes 未提供", reference[1])
+        self.assertNotRegex(reference[1], r"\d|历史|bad|Diagnosis")
+        missing = self.invoke(SUCCESS, "--check")
+        self.assertEqual(self.invoke(SUCCESS + history, "--check"), missing)
+        self.assertEqual(missing[1].count("未提供本次节点表"), 2)
+        self.assertEqual(self.invoke(json.dumps(dict(NO_SECTIONS, previousDownlinkNodes=[NODE])),
+                                     "--check"), missing)
+        broken = self.invoke('{"retCode": 0,\n "previousDownlinkDiagnosis": ["历史",}', "--check", expected=2)
+        self.assertNotRegex(broken[1], r"\d|历史|previous")
 
     def test_english_file_in_installed_skill(self):
         reply = """RETCODE = 0

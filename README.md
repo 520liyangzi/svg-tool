@@ -133,22 +133,26 @@ Windows 默认安装到 `%USERPROFILE%\.agents\skills\topology-verify`，其他�
 
 ### OTDR 验收
 
-让 CodeAgent 读取 [SKILL.md](skills/topology-verify/SKILL.md)。提供本次 DSP OPTPATHQUALITYDET 的 UTF-8 文件路径、已审规则和 SVG 或单图 ZIP 路径。若想让模型只接触筛选后的数据，可先在本机运行第一条命令，单独交付输出 JSON。直接粘贴的原始回显已经进入当前会话，后续筛选无法撤回原文。
+直接把本次 DSP OPTPATHQUALITYDET 的 UTF-8 原文件（例如 `mml.txt`）、已审规则和 SVG 或单图 ZIP 作为附件交给 CodeAgent。也可以提供它能访问的路径，文件名和目录不限。推荐给原文件，避免聊天框改变表格空白。下面的指令可直接使用。
+
+> 请用 topology-verify 验证附件。用 mml.txt 原文件路径执行解析脚本，按 rules.md 推导预期，与 actual.svg 摘要核对。只报告异常及待确认项。
+
+若已有自己脚本生成的 JSON，可以直接拿它替代 `mml.txt`，不要同时给两份输入。要让模型只接触筛选后的结果，可在本机先运行下面第一条命令，再单独交付标准输出。已粘贴到会话的原文无法撤回。
 
 ```bash
-python -B skills/topology-verify/scripts/parse_opt_path_mml.py examples/verify/otdr/input.mml.txt --verify
+python -B skills/topology-verify/scripts/parse_opt_path_mml.py examples/verify/otdr/input.mml.txt --verify --check
 python -B skills/topology-verify/scripts/verify_svg.py examples/verify/otdr/actual.svg
 ```
 
-1. 业务侧只接收解析器产生的五字段 JSON。回显和同结构 JSON 走相同的字段白名单。普通模式和 `--verify` 的区别仅在排版。节点表按六列读取，列间至少两个空格或制表符，保留节点原序和损耗、反射率的字符串精度。缺段、缺计数或计数不符返回 `null`，明确 0 条返回 `[]`。查询状态看 `retCode`。
+1. 业务侧只接收本次五字段 JSON。普通模式和 `--verify` 仅排版不同。`--check` 将缺失的节点表或解析失败原因单独写到标准错误。六列之间支持连续空白和制表符，空格被压缩时只兼容能明确拆成六列的中文行。保留节点原序和损耗、反射率的字符串精度。`retCode=0` 只说明命令成功。缺段、缺计数或计数不符返回 `null`，明确 0 条返回 `[]`。诊断字段归属由段标题决定，正文提及另一方向不能单独证明错位。
 2. 结合[示例规则](examples/verify/otdr/rules.md)推导预期。验证器只提取实际图的结构和事件，分排和共用图线均按 BBP 到 RRU 展示。弹窗中的测量位置沿发端累计，不能反推预期。图元缺标时，仅在本次输入里存在唯一匹配的已标模板时显示推定名称。多个图层不强行拼接。布局不支持时复用同一份解析结果，输出通用批量表。
-3. 优先核对摘要。若已能判断，直接结束。否则汇总所有疑点和缺字段，用首行 SNAPSHOT 后的编号替换 TOKEN，一次补查。示例中 3 个节点的 6 个开关可一次核完。
+3. 首轮输出最多 3800 个 UTF-8 字节，多张图合计。默认包含关键事件开关，`S` 表示 defaultShow，`A` 表示 defaultActive，`1/0` 表示布尔 true/false，`?` 表示缺失或非布尔。示例中 3 个节点的 6 个开关可直接核完。出现 `PARTIAL` 代表有内容未展示，仅当规则仍缺证据时用首行 SNAPSHOT 后的编号替换 TOKEN，一次补查。不要让模型打开持久化的完整输出。
 
 ```bash
-python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN N01 N03 N05 --only events --fields owner,data.messageTipDesc.defaultShow,data.toggleDesc.defaultActive
+python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN N01 N03 N05 --only events --fields owner,data.messageTipDesc.defaultShow,data.toggleDesc.defaultActive --max-bytes 3800
 ```
 
-[合成样例](examples/verify/otdr/actual.svg)故意将下行 BBP 的 defaultShow 和上行 RRU 的 defaultActive 设为 true，对应规则 4 的两处违规。使用 `--fields` 时，缺失字段省略，显式 null 或 false 原样保留。也可用 `--only icons,texts` 核对图标和文字。多图同时传入时，用 `F1:N02 F2:N05` 区分编号。
+[合成样例](examples/verify/otdr/actual.svg)故意将下行 BBP 的 defaultShow 和上行 RRU 的 defaultActive 设为 true，对应规则 4 的两处违规。使用 `--fields` 时，缺失字段省略，显式 null 或 false 原样保留。也可用 `--only icons,texts` 核对图标和文字。多图同时传入时，用 `F1:N02 F2:N05` 区分编号。补查时加 `--max-bytes` 可防止超长明细进入会话，超限只返回状态。人工排查时给首轮命令加 `--full` 可查看长摘要。
 
 本轮快照仅保存 SVG 证据和源文件标识，写入系统临时目录，30 分钟后失效，在下次创建快照时清理过期文件。源文件变化后须重新提取。禁止临时落盘时加 `--no-cache`，需要明细再加 `--select N01,N03,N05` 统一读取。更多用法见[批量取证说明](skills/topology-verify/references/svg-tool.md)。旧的 `scan.py --batch` 和 `otdr_routes.py --format ai` 可独立使用。静态验收不执行 MML 或实际点击。
 

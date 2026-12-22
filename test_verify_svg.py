@@ -79,6 +79,59 @@ class VerifySvgTests(unittest.TestCase):
                     self.assertEqual(set(row), {field})
                     self.assertIs(row[field], i in (1, 6))
 
+    def test_default_otdr_keeps_marker_and_geometry_evidence(self):
+        _, body = self.summary(OTDR)
+        for item in ("EV001", "发光异常", "E001", "24,36,112,168",
+                     "EV003", "损耗过大", "E005", "332,62,44,24",
+                     "EV005", "反射过强", "E012", "684,36,112,168",
+                     "EV001[S1]+EV002[A0]", "EV003[S0]+EV004[A0]", "EV005[S0]+EV006[A1]"):
+            self.assertIn(item, body)
+
+    def test_non_boolean_switches_are_not_reported_as_false(self):
+        xml = OTDR.read_text(encoding="utf-8")
+        path = self.work / "switches.svg"
+        path.write_text(xml.replace('"defaultShow":true', '"defaultShow":"false"')
+                        .replace('"defaultActive":false', '"defaultActive":0'), encoding="utf-8")
+        _, body = self.summary(path)
+        self.assertIn("EV001[S?]+EV002[A?]", body)
+
+    def test_projected_output_never_returns_a_broken_json_fragment(self):
+        output = self.invoke(OTDR, "--max-bytes", "512")
+        self.assertLessEqual(len(output.encode()), 512)
+        self.assertIn("PARTIAL", output)
+        token = output.splitlines()[0].split()[1]
+        too_large = self.details(token, "events", "--max-bytes", "512")
+        self.assertFalse(too_large["complete"])
+        self.assertEqual(too_large["status"], "PARTIAL")
+        small = self.details(token, "EV001", "--only", "events", "--fields", SHOW, "--max-bytes", "512")
+        self.assertIs(small["F1"]["events"]["EV001"][SHOW], True)
+
+    def test_large_tip_is_bounded_in_summary_but_intact_in_snapshot(self):
+        field = "data.messageTipDesc.text"
+        tip = "超长提示" * 6000
+        for sample, original, mode in ((OTDR, "发光异常", "OTDR"),
+                                       (EXAMPLES / "after.svg", "合并损耗 2.36 dB", "GENERIC")):
+            with self.subTest(mode=mode):
+                path = self.work / sample.name
+                xml = sample.read_text(encoding="utf-8").replace(original, tip, 1)
+                path.write_text(xml, encoding="utf-8")
+                token, body = self.summary(path)
+                self.assertLessEqual(len(f"SNAPSHOT {token}\n{body}".encode("utf-8")), 3800)
+                self.assertIn(f"[F1] {mode}", body)
+                self.assertIn("PARTIAL", body)
+                result = self.details(token, "EV001", "--only", "events", "--fields", field)
+                self.assertEqual(result["F1"]["events"]["EV001"][field], tip)
+
+    def test_summary_budget_is_shared_by_all_files_and_snapshot_header(self):
+        files = (OTDR, EXAMPLES / "after.svg", EXAMPLES / "before.svg")
+        output = self.invoke(*files)
+        self.assertTrue(output.startswith("SNAPSHOT "))
+        self.assertLessEqual(len(output.encode("utf-8")), 3800)
+        self.assertIn("PARTIAL", output)
+        full = self.invoke(*files, "--full", "--no-cache")
+        self.assertGreater(len(full.encode("utf-8")), 3800)
+        self.assertIn("[F3] GENERIC", full)
+
     def test_full_event_records_and_overlapping_selectors(self):
         token, _ = self.summary(OTDR)
         events = self.details(token, "N01", "EV001")["F1"]["events"]

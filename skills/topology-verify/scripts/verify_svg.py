@@ -15,7 +15,7 @@ import zipfile
 TTL_SECONDS = 1800
 PREFIX = "topology-verify-v1-"
 TABLES = ("nodes", "icons", "texts", "events", "links", "shapes", "groups", "checks", "diagnostics")
-MAX_SUMMARY = 24 * 1024
+MAX_SUMMARY = 3800  # Total stdout bytes, including the token and all files.
 
 
 def dumps(value):
@@ -93,27 +93,92 @@ def capture(doc, data, graph):
     return tables
 
 
-def summarize(doc, data, catalog):
+def generic_rows(data):
+    """Surface bindings and labels before geometry. Never expand button dialog payloads."""
+    from otdr_routes import switch_flag
+    summary = data["summary"]
+    yield dumps({k:summary[k] for k in ("canvas","scope","group_count","icon_count","event_count",
+                                        "text_count","link_candidates","shape_count","checks") if k in summary})
+    for g in data["group_tree"]:
+        if g["is_layer"] or "otdr-detect" in g["class_name"].split():
+            yield g["uid"]+"="+g["label"]
+    multi_layer = summary["layer_count"] > 1
+    yield "events fields=uid,owner,type,key,label,switch"+(",layer" if multi_layer else "")+" rows"
+    for e in data["events"]:
+        label = e["label"] if e["label"] != e["key"] else ""
+        cells = [e["uid"],e["owner"],e["type"],e["key"],label,switch_flag(e)]
+        yield dumps(cells + [e.get("layer")] if multi_layer else cells)
+    for table, fields in (("texts", "uid,text,anchor,hidden"),
+                          ("links", "uid,source,target,start,end"),
+                          ("icons", "uid,group_uid,icon,state,hidden,bbox"),
+                          ("shapes", "uid,group_uid,tag,bbox")):
+        if data[table]:
+            if multi_layer:
+                fields += ",layer"
+            yield table+" fields="+fields+" rows"
+            keys = fields.split(",")
+            for row in data[table]:
+                yield dumps([row.get(k) for k in keys])
+
+
+def bounded(text, budget):
+    """Prefer whole lines. Keep long values in the snapshot, never imply full coverage."""
+    if len(text.encode("utf-8")) <= budget:
+        return text
+    notice = "PARTIAL 仅按需补查缺项"
+    remaining = budget - len(notice.encode("utf-8"))
+    kept = []
+    for line in text.splitlines():
+        encoded = line.encode("utf-8")
+        size = len(encoded) + 1
+        if size <= remaining:
+            kept.append(line)
+            remaining -= size
+        elif remaining >= 80:
+            # Keep the selector even if this single label is larger than the budget.
+            preview = encoded[:min(100,remaining-16)].decode("utf-8","ignore")+"…PARTIAL"
+            kept.append(preview)
+            remaining -= len(preview.encode("utf-8")) + 1
+    return "\n".join([*kept,notice])
+
+
+def render(summaries, token, budget):
+    header = "SNAPSHOT "+token+"\n" if token else ""
+    if budget is not None:
+        available = budget - len(header) - 1 - 2*(len(summaries)-1)
+        if available // len(summaries) < 110:
+            return header+f"PARTIAL 共 {len(summaries)} 张图，按图号及字段补查"
+        # A small file leaves its unused allowance for larger files in the same call.
+        summaries = summaries.copy()
+        by_size = sorted(range(len(summaries)), key=lambda i: len(summaries[i].encode()))
+        for done, idx in enumerate(by_size):
+            summaries[idx] = bounded(summaries[idx], available // (len(summaries)-done))
+            available -= len(summaries[idx].encode("utf-8"))
+    return header + "\n\n".join(summaries)
+
+
+def summarize(doc, data, catalog, full=False):
     from otdr_routes import ai_text, read_graph
     try:
         graph = read_graph(doc, catalog, data=data)
-        text = ai_text(graph)
+        text = ai_text(graph, brief=not full)
     except (ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError) as exc:
         # Recognition is optional. An unsupported layout still has a valid Inspector.
         from scan import scan_data
-        result = scan_data(doc, data, batch=True)
-        return "GENERIC", str(exc) + "\n" + dumps(result), None
+        if full or sum(len(data[k]) for k in ("group_tree","icons","events","texts","checks")) < 24:
+            result = scan_data(doc, data, batch=True)
+            text = dumps(result)
+            if full or (result["complete"] and len(text.encode()) <= 2600):
+                return "GENERIC", str(exc) + "\n" + text, None
+        return "GENERIC", str(exc) + "\n" + "\n".join(generic_rows(data)), None
     summary = data["summary"]
     context = dict(canvas=summary["canvas"], checks=summary["checks"])
     if "scope" in summary:
         context["scope"] = summary["scope"]
-    if len(text.encode("utf-8")) > MAX_SUMMARY:
-        text = "摘要过长，未返回逐节点内容。请批量读取 nodes 及所需字段，勿据此判通过。\n" + dumps(
-            dict(counts=graph["counts"], routes=graph["routes"], notes=graph["notes"]))
-    return "OTDR", text + "\n" + dumps(context), graph
+    return "OTDR", dumps(context) + "\n" + text, graph
 
 
-def inspect_files(paths, group):
+def inspect_files(paths, group, full=False):
     # Snapshot queries do not import the SVG parser or report generators.
     from scan import Inspector, Source, resolve_group, scope_data
     from otdr_routes import catalog_for, restrict_dialogs
@@ -131,7 +196,7 @@ def inspect_files(paths, group):
     summaries, records = [], {}
     for i,(path,version,doc,data) in enumerate(prepared, 1):
         ref = f"F{i}"
-        mode, text, graph = summarize(doc, data, catalog)
+        mode, text, graph = summarize(doc, data, catalog, full)
         summaries.append(f"[{ref}] {mode} {doc.source.name}\n{text}")
         records[ref] = dict(source=str(path), stamp=version, file=doc.source.name,
                             sha256=doc.source.hash, mode=mode, scope=data["summary"].get("scope"),
@@ -228,9 +293,15 @@ def main():
     mode.add_argument("--select", metavar="IDS", help="无法保存快照时，将多个编号以逗号分隔，一次取齐")
     p.add_argument("--group", help="仅验证指定的分组及其子树")
     p.add_argument("--no-cache", action="store_true", help="只输出摘要，不落盘")
+    p.add_argument("--full", action="store_true", help="人工排查时展开原版长摘要")
+    p.add_argument("--max-bytes", type=int, help="限制摘要或补查输出的 UTF-8 字节数，至少 512")
     p.add_argument("--only", help="只回传指定分类，如 events,texts")
     p.add_argument("--fields", help="按 UID 只回传逗号分隔的字段路径")
     args = p.parse_args()
+    if args.full and (args.details or args.select or args.max_bytes is not None):
+        p.error("--full 仅用于不限制字节数的摘要")
+    if args.max_bytes is not None and args.max_bytes < 512:
+        p.error("--max-bytes 至少为 512")
     if args.details and (args.group or args.no_cache):
         p.error("补查沿用原始范围，无需 --group 或 --no-cache")
     if (args.only or args.fields) and not (args.details or args.select):
@@ -239,20 +310,23 @@ def main():
         if args.details:
             records = load_snapshot(args.details)
         else:
-            summaries, records = inspect_files(args.targets, args.group)
+            summaries, records = inspect_files(args.targets, args.group, args.full)
         if args.details or args.select:
             keys = args.targets if args.details else [args.select]
-            print(dumps(details(records, keys, args.only.split(",") if args.only else None,
-                                args.fields.split(",") if args.fields else None)))
+            output = dumps(details(records, keys, args.only.split(",") if args.only else None,
+                                   args.fields.split(",") if args.fields else None))
+            if args.max_bytes and len(output.encode()) + 1 > args.max_bytes:
+                output = dumps({"complete":False,"status":"PARTIAL","bytes":len(output.encode()),
+                                "reason":"所选明细超出预算，未展示。不能据此判定通过。"})
+            print(output)
         else:
+            token = None
             if not args.no_cache:
                 try:
                     token = save_snapshot(records)
                 except OSError:
                     print("未保存临时快照，必要时用 --select 一次补查。", file=sys.stderr)
-                else:
-                    print("SNAPSHOT " + token)
-            print("\n\n".join(summaries))
+            print(render(summaries, token, None if args.full else args.max_bytes or MAX_SUMMARY))
     except (ValueError, OSError, ET.ParseError, zipfile.BadZipFile, RuntimeError, OverflowError,
             KeyError, TypeError, AttributeError, IndexError) as exc:
         print(dumps({"error":str(exc)}), file=sys.stderr)
@@ -263,5 +337,5 @@ def main():
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8")
+            stream.reconfigure(encoding="utf-8", newline="\n")
     sys.exit(main())

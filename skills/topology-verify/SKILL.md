@@ -11,13 +11,16 @@ description: "用已审核绘图规则与本次业务输入验证拓扑 SVG。�
 
 确认用户指定的本次业务输入、审核过的知识库和目标 SVG 或单图 ZIP。缺少材料时完成可核部分，必要时再询问。先独立推导预期，再取实际图。
 
-**OTDR 光路探测**　对 DSP OPTPATHQUALITYDET 的回显文件或其解析 JSON，直接把路径交给脚本。不要预览、搜索或重读原文，不查看解析器源码。已粘贴的内容作为标准输入传入，省略路径，禁将报文拼入命令。
+**OTDR 光路探测**　DSP OPTPATHQUALITYDET 优先用用户指定的解析结果 JSON 或原始 UTF-8 文件（如 mml.txt）。附件用工具实际可读的原文件路径，文件名和目录不限。用本目录的脚本执行一次，禁止让模型转抄、重排、补全回显或自行拼 JSON。不预览、搜索、重读原文或解析源码。仅有粘贴文本时，工具能原样转送才可走标准输入，省略路径。不能原样转送时请用户附原文件或给可读路径，禁止拼入命令。
 
 ```bash
-python -B "<S>/scripts/parse_opt_path_mml.py" "<输入绝对路径>" --verify
+python -B "<S>/scripts/parse_opt_path_mml.py" "<输入绝对路径>" --verify --check
 ```
 
-脚本输出的 JSON 是唯一业务事实来源。仅使用 `retCode`、`downlinkNodes`、`uplinkNodes`、`downlinkDiagnosis`、`uplinkDiagnosis`，证据定位用 JSON 字段路径及下标。已拿到同次脚本的五字段结果则直接复用。用规则解释返回码。`null` 表示缺失或不完整，成功时 `[]` 表示明确为空。不根据字段名猜测数据，不从图中弹窗、工具告警、其他文件或代码补值。解析失败或输入不足时，仅将依赖项列待确认，禁止另找数据源。
+仅用脚本标准输出的五字段 JSON 推导预期。字段为 `retCode`、`downlinkNodes`、`uplinkNodes`、`downlinkDiagnosis`、`uplinkDiagnosis`。证据用字段路径及下标。同次脚本结果可直接复用，禁止用图中弹窗、工具告警、其他文件或代码补值。
+
+- `retCode` 描述命令结果，不代表各表解析完整。区分 `null`（缺失或不完整）与 `[]`（明确为空）。按需引用标准错误的字段和原因。缺必需表只将关联规则列待确认，不用空表代替。完全无法推导且无可独立核对的规则时立即结束，指出缺项和输入文件名。
+- 诊断按回显段标题或原 JSON 字段归属。建议文字可能提及另一方向，不能因此判解析错位、调换字段或擅自匹配节点。只有审核规则明确约束时才核对对应关系。
 
 **其他类型的拓扑**　仅按用户明确指定的业务格式解析 JSON、其他命令回显、日志或表格。不同对象按可靠的业务键关联。TopoData.image 仅提供实图。
 
@@ -42,14 +45,14 @@ python -B "<S>/scripts/verify_svg.py" "<图的绝对路径>"
 ```
 
 1. 记录首行 SNAPSHOT 编号与图号。OTDR 默认只读实际链路摘要。按方向、图层、业务键、展示位置对齐预期，双向查漏画、多画、状态、文字、事件绑定和布局。图线统一按 BBP → RRU 展示，诊断位置沿发端累计。共用图线只计一次。不要重复反转，不把测量表当成图上独立节点。
-2. 摘要的 N 是业务节点，E 是图元，EV 是事件，G 是组。s/a 为静态和激活态，* 为推定模板，! 为隐藏。data-icon 是模板名，不能用推定值证明属性存在。“同键”仅表示提示 ID 与切换 filterValue 相同。坐标是根 SVG 用户坐标，勿重复应用变换。几何邻近不能证明连接。
-3. **摘要足够就结束取证。** 先汇总所有差异、歧义和规则要求但摘要缺失的字段，然后合并编号和字段列表，在同一条命令中从快照补查。不要逐个查节点、重跑整图或读取完整 JSON。只查无法确定的部分。未出现的预期节点应检查对应父组或有关分类，不虚构编号。
+2. N 为节点，E 为图元，G 为组，EV 为事件。图元=模板序号及状态@根坐标 x,y,w,h，s/a 为静态/激活态，* 为推定模板，! 为隐藏。不能用推定值证明 data-icon 存在。几何邻近不能证明连接。“同键”表示提示 ID 与切换 filterValue 相同。S 为 messageTipDesc.defaultShow，A 为 toggleDesc.defaultActive。0/1 分别是布尔 false/true，? 是缺失或非布尔。可直接据此核对开关。
+3. **摘要够用就结束。** 禁止打开工具持久化的完整输出、快照文件或原始 SVG，禁止逐节点查、重跑整图或开长输出模式。PARTIAL 表示摘要节选，不要求补齐所有内容。仅将规则所需的疑点和缺项合并为一次补查，明确给出编号、分类和字段。找不到预期节点时可投影相关分类的必要字段。仍缺证据则列待确认。
 
 ```bash
-python -B "<S>/scripts/verify_svg.py" --details <编号> N02 N05 --only events --fields owner,path,data.messageTipDesc.defaultShow,data.toggleDesc.defaultActive
+python -B "<S>/scripts/verify_svg.py" --details <编号> N02 N05 --only events --fields owner,data.id,data.toggleDesc.filterValue --max-bytes 3800
 ```
 
-4. GENERIC 表示已在同一次解析中返回通用表。按 fields 对应 rows，不再启动第二个解析器。遇到多图、分组、截断、失效或字段选择问题再读[批量取证说明](references/svg-tool.md)。工具失败、归属不明或未覆盖均须明确说明。
+4. GENERIC 是通用摘要，按 fields 对应 rows，不能当作已识别上下行。不要启动第二个解析器。多图、分组或字段选择有疑问时再读[批量取证说明](references/svg-tool.md)。工具失败、归属不明或未覆盖均须明确说明。
 5. 默认不读 Java。仅复杂坐标在规则中缺少计算方法且用户允许并提供源码时，限读相应坐标方法并注明来源。不得用代码补充业务事实、判定标准或容差。
 
 ## 4. 精简报告

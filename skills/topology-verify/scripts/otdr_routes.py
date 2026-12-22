@@ -401,39 +401,59 @@ def table_text(t):
     return " → ".join(f'{r["kind"]}({r["position"]}m，{r["status"]})' for r in t["rows"])
 
 
-def headline(d):
+def headline(d, brief=False):
     lines=[]
     names={"down":"下行链路","up":"上行链路","shared":"共用图线","unknown":"方向待定"}
     for r in d["routes"]:
         label=names[r["direction"]]
         path=[d["nodes"][uid] for uid in r["sequence"]]
-        lines.append(f'{label}（标注合计 {r["labeledM"]}m）　'+" → ".join(description(n,r["direction"]) for n in path))
-    for t in d["diagnostics"]:
+        parts = [(n["id"]+" " if brief else "") + description(n,r["direction"]) for n in path]
+        lines.append(f'{label}（标注合计 {r["labeledM"]}m）　'+" → ".join(parts))
+    for j,t in enumerate(d["diagnostics"],1):
         label={"down":"下行","up":"上行"}.get(t["direction"],"未知方向")
+        if brief and len(t["rows"]) > 1:
+            lines.append(f'D{j:02} {t["button"]} {label}弹窗 {len(t["rows"])} 行')
+            continue
         lines.append(f'{label}诊断（{t["header"]}，累计位置）　'+table_text(t))
-    if d["noExplicitLabel"]:
+    if not brief and d["noExplicitLabel"]:
         lines.append("图文与事件中未见明确标识　"+"、".join(d["noExplicitLabel"]))
     return lines
 
 
-def ai_text(d):
+def switch_flag(event):
+    """Use strict booleans. A missing value, null or string is never false."""
+    pair = {"messageTip": ("S", "defaultShow"), "toggle": ("A", "defaultActive")}.get(event["type"])
+    if not pair:
+        return ""
+    prefix, field = pair
+    desc = event["data"].get(event["type"]+"Desc")
+    value = desc.get(field) if isinstance(desc, dict) else None
+    return prefix + ("1" if value is True else "0" if value is False else "?")
+
+
+def ai_text(d, brief=False):
     def coords(box):
         return ",".join(str(num(x)) for x in box)
-    lines=[d["file"]+" | 图按 BBP→RRU，诊断按发端起算",*headline(d)]
+    lines=[] if brief else [d["file"]+" | 图按 BBP→RRU，诊断按发端起算"]
+    lines.extend(headline(d, brief))
     counts=d["counts"]
     lines.append("分组 "+" ".join(g["uid"]+"="+g["label"] for g in d["groups"])+
                  f' | {counts["nodes"]} 节点 {counts["icons"]} 图元 {counts["events"]} 事件')
     templates=list(dict.fromkeys(i["template"] for i in d["icons"].values()))
+    index={t:str(j) for j,t in enumerate(templates,1)}
     lines.append("模板 "+" ".join(f"{j}={v}" for j,v in enumerate(templates,1))+
-                 ("（含指纹推定，见 JSON）" if d["counts"]["inferred"] else ""))
-    lines.append("根坐标 x,y,w,h。图元=模板序号及状态(s/a)@框。*推定模板，!隐藏。事件为提示键及文字/切换键。")
-    for r in d["routes"]:
-        lines.append(r["direction"]+" "+" ".join(r["sequence"]))
+                 ("（含指纹推定）" if d["counts"]["inferred"] else ""))
+    if not brief:
+        lines.append("根坐标 x,y,w,h。图元=模板序号及状态(s/a)@框。*推定模板，!隐藏。事件为提示键及文字/切换键。")
+        for r in d["routes"]:
+            lines.append(r["direction"]+" "+" ".join(r["sequence"]))
+    geometry = []
     shown = set()
     for uid,n in d["nodes"].items():
-        parts=[uid,n["title"]]
+        parts=[uid] if brief else [uid,n["title"]]
         if n["segmentM"]:
-            parts.append("/".join(map(str,n["segmentM"]))+"m")
+            if not brief:
+                parts.append("/".join(map(str,n["segmentM"]))+"m")
         else:
             parts.extend(t+"="+d["texts"][t]["text"] for t in n["texts"])
         shown.update(n["texts"])
@@ -442,15 +462,25 @@ def ai_text(d):
             state={"static":"s","active":"a"}.get(i["state"],"")
             status = ("" if i["dataIcon"] else "*") + ("!" if i["hidden"] else "")
             instance = "#"+i["instance"] if i["instance"] else ""
-            parts.append(k+instance+"="+str(templates.index(i["template"])+1)+state+status+"@"+coords(i["bbox"]))
+            parts.append(k+instance+"="+index[i["template"]]+state+status+"@"+coords(i["bbox"]))
         parts.extend(n["links"])
         for m in n["markers"]:
             e=[d["events"][k] for k in m["events"]]
             toggles=[ev["data"].get("toggleDesc",{}).get("filterValue") for ev in e if ev["type"]=="toggle"]
-            same = m["key"] is not None and toggles == [m["key"]]
-            parts.append(m["owner"]+" "+"+".join(m["events"])+" "+str(m["key"])+" "+str(m["text"])+
-                        ("/同键" if same else "/"+str(toggles)))
-        lines.append(" ".join(parts))
+            tips=[ev for ev in e if ev["type"]=="messageTip"]
+            same = len(tips)==1 and m["key"] is not None and toggles == [m["key"]]
+            refs = [ev["uid"]+(f"[{flag}]" if brief and (flag := switch_flag(ev)) else "") for ev in e]
+            marker = (m["owner"]+" "+"+".join(refs)+" "+str(m["key"])+" "+str(m["text"])+
+                      ("/同键" if same else "/"+str(toggles)))
+            if brief:
+                lines.append(uid+" "+marker)
+            else:
+                parts.append(marker)
+        if len(parts)>1:
+            geometry.append(" ".join(parts))
+    if brief:
+        lines.extend("待核 "+text for text in d["notes"])
+    lines.extend(geometry)
     extras = [k+"="+v["text"] for k,v in d["texts"].items() if k not in shown]
     if extras:
         lines.append("其他文本 "+" ".join(extras))
@@ -463,7 +493,8 @@ def ai_text(d):
                     "".join(f" {a}={b}" for a,b in v["markers"].items()) for k,v in d["links"].items()))
     if d["buttons"]:
         lines.append("按钮 "+" ".join(k+"="+str(d["events"][k]["title"]) for k in d["buttons"]))
-    lines.extend("待核 "+text for text in d["notes"])
+    if not brief:
+        lines.extend("待核 "+text for text in d["notes"])
     return "\n".join(lines)
 
 
