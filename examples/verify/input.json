@@ -1,0 +1,7 @@
+{
+  "ports": [
+    {"id": "port_01", "label": "P1", "selectable": true, "pointLossDb": 1.12},
+    {"id": "port_02", "label": "P2", "selectable": false, "pointLossDb": null}
+  ],
+  "link": {"source": "port_01", "target": "port_02", "mergedLossDb": 2.36}
+}

@@ -1,6 +1,8 @@
 # 供内网 CodeAgent 使用
 
-在 svg_tool.py 所在目录执行。路径用引号。不需要读取整张 SVG 或完整导出 JSON。
+按已审核规则验收时，直接遵循 [topology-verify](skills/topology-verify/SKILL.md)。原始输入可用 MML、JSON、日志或表格。验收期间默认不查 Java 实现，只有复杂坐标且已获许可时可以查看对应计算方法。
+
+以下为手动查询和差异排查用法。在 svg_tool.py 所在目录执行。路径用引号。不需要读取整张 SVG 或完整导出 JSON。
 
 1. 分别运行 `python svg_tool.py summary A.svg` 和 `python svg_tool.py summary B.svg`。核对画布、状态、缺标数、事件和告警。若只有一张图，跳过比较。
 2. 先读问题单与已确认知识库，写出一个可证伪的预期。举例，器件的提示应展示输入数据中已确认的合并损耗。禁止根据实际代码反推预期后直接判通过。
@@ -22,5 +24,5 @@ python svg_tool.py extract examples/layers.svg --group G009 --raw
 ```
 
 - 从 layers 的顶层容器出发。如果只有一层，继续用 groups 查看它的子组。仅在定位到目标组后使用 --raw，避免一次读取整张图。
-- 同一 ID 可能出现在多个组里。通过原始 class、原始 ID 和 XML 路径回查 Java 创建该 g 的代码。用 group_uid 找到最近的 g，用 owner 核对事件绑定节点。统计时区分 direct 和包含后代的 stats，避免父子组重复计数。
+- 同一 ID 可能出现在多个组里。通过原始 class、原始 ID 和 XML 路径区分同名分组。用 group_uid 找到最近的 g，用 owner 核对事件绑定节点。统计时区分 direct 和包含后代的 stats，避免父子组重复计数。
 - 对比整图时关注 layer_label。针对单个组的局部对比，分别用 extract 生成两个独立 SVG 后执行 diff。不同文件中的编号可能变化，分别确认目标。交互若依赖祖先事件或兄弟组，必须回到完整模板验证。

@@ -1,0 +1,11 @@
+# 纯合成 MML 回显，仅供离线演示，命令为虚构名称。
+DEMO PORTS
+RETCODE = 0
+id       label  selectable  pointLossDb
+port_01  P1     YES         1.12
+port_02  P2     NO          --
+
+DEMO LINK
+RETCODE = 0
+source   target   mergedLossDb
+port_01  port_02  2.36

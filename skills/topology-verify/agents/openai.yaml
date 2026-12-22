@@ -1,0 +1,4 @@
+interface:
+  display_name: "拓扑图静态验证"
+  short_description: "根据已审核规则和 MML、JSON 等原始数据，核对 SVG 图元、事件和布局"
+  default_prompt: "请用 $topology-verify 按已审核的绘图规则和原始业务数据验证这张 SVG，给出覆盖情况、异常及待确认项。"

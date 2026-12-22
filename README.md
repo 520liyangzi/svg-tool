@@ -103,6 +103,30 @@ python svg_tool.py export examples/layers.svg --group G009 -o mux.json --html mu
 | 从问题单到双预览的目标架构 | [02 目标架构](docs/page2.svg) |
 | 自动复现、修复、验证及人工分支 | [03 问题单处理](docs/page3.svg) |
 
+## 用 topology-verify 验图
+
+给 CodeAgent 三份材料即可。原始数据支持直接粘贴的 MML 回显、JSON、日志及表格。另附已审核的绘图规则、实际 SVG 或单图 ZIP。原始数据由 AI 按内容解析，图形证据由 svg-tool 提取。输入可留在内网。
+
+**直接使用**　让本机 CodeAgent 读取 [SKILL.md](skills/topology-verify/SKILL.md) 并按指令执行。以下是一条可直接试用的请求。
+
+```text
+请按 skills/topology-verify/SKILL.md 执行静态验收。
+原始数据用 examples/verify/result.mml.txt，已审规则用 examples/verify/rules.md，
+实际图用 examples/after.svg。只给出结论、覆盖数量、异常证据和待确认项。
+```
+
+**独立安装**　在工具根目录运行以下命令。目标参数为你的 CodeAgent 实际加载的技能父目录，示例路径按需替换。
+
+```bash
+python install_skill.py "D:\CodeAgent\skills"
+```
+
+会生成含完整命令行工具的 `topology-verify` 文件夹。已有同名目录时停止，避免覆盖。省略路径则生成到工程的 `local/skills/topology-verify`，可整体移到内网。若直接复制工程的 `skills/topology-verify` 子目录会缺少根目录的解析工具。运行需要 Python 3.9+，不依赖浏览器、服务、API Key 或额外的 Python 包。
+
+**核对演示**　[MML 回显](examples/verify/result.mml.txt) 和 [JSON](examples/verify/input.json) 是等价的合成输入，任选其一。[演示规则](examples/verify/rules.md) 仅用于这组样本。对 [before.svg](examples/before.svg) 应有 7 条规则通过。对 [after.svg](examples/after.svg) 应定位到 R07，P1 提示使用了合并损耗 2.36 dB，而规则要求单点损耗 1.12 dB。
+
+独立检查取证脚本可运行 `python -B skills/topology-verify/scripts/scan.py examples/after.svg`。它默认每类取 8 条，AI 负责按需翻页和业务判断。未核实的规则列为待确认。仅当复杂坐标缺计算依据且已明确许可时可读取对应 Java 方法。静态验收不执行 MML 或前台点击。
+
 ## 命令行与 AI 集成
 
 在本工具目录内运行。路径带空格时请加双引号。Linux 可用 python3 替换 python。先试如下合成样例，预期只有一个事件提示文本字段变化。
