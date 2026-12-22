@@ -1,29 +1,25 @@
-# svg-tool 局部取证
+# 批量取证说明
 
-S 为 SKILL.md 所在目录。独立安装时 T 为 S/scripts/svg_tool.py，工程内 T 为 S/../../svg_tool.py。F 为原图路径。示例中的编号、字段和偏移量按实际结果替换。Windows 可用 py -3。
+V 为本技能 scripts/verify_svg.py 的绝对路径。TOKEN 为摘要首行的快照编号。只替换为本次输出中的真实编号。文件由 F1、F2 区分，编号在各自图内有效。
 
-## 补齐未读行
+## 一次获取所需证据
 
-常规验收使用 scan.py 的 --batch。各表只输出一次列名，行数据共享 64 KiB 预算。超过预算时完整保留已返回的行，complete=false。只对带 next_offset 的表继续取，偏移量可能为 0。保持原图、分组和过滤范围不变，用表名作命令、fields 拼成逗号分隔的字段列表。按需一次补一类，输出过长时按 offset + returned 续读到 more=false。不要漏掉无父组的条目。
-
-```bash
-python -B "<T>" events "<F>" --offset 12 --limit 20 --fields uid,group_uid,owner,index,containing_icon,data,path
-python -B "<T>" groups "<F>" --offset 80 --limit 100 --fields uid,parent,label,original_id,hidden,path
-python -B "<T>" check "<F>" --offset 0 --full --limit 20
-```
-
-若外部工具截断了整段 JSON，不把残片当完整结果。可按类别或互不重叠的子树读取。旧版无 --batch 的预览默认每类 8 条，truncated 标出的字段也须补全。未读完的适用范围列待确认。
-
-## 只补缺失的证据
+在核对完整份摘要后，把疑点和缺字段去重合并。每次调用可混用节点、图元、事件、文字、分组及分类。多图时每个选择器都加 F1: 或 F2:。
 
 ```bash
-python -B "<S>/scripts/scan.py" "<F>" --batch --group G006
-python -B "<T>" events "<F>" --id E001 --fields uid,owner,type,key,path,data --limit 0
-python -B "<T>" detail "<F>" --id EV001
-python -B "<T>" detail "<F>" --id G002
-python -B "<T>" tables "<F>" --id EV001 --full --limit 1
+python -B "<V>" --details TOKEN N02 N05 EV003 --only events --fields owner,path,data.id,data.toggleDesc.filterValue
+python -B "<V>" --details TOKEN F1:N02 F2:N03 --only icons,texts --fields dataIcon,templateSource,bbox,text,anchor,path
+python -B "<V>" --details TOKEN N03 N05 G002
+python -B "<V>" --details TOKEN events --fields type,owner,data.messageTipDesc.defaultShow,data.toggleDesc.defaultActive
 ```
 
-- 组按实际 g 嵌套，顶层 g 可能只是外壳。父组统计包含子组，不能累加。用 UID 或完整路径消歧，UID 只在同一文件内有效。局部查询可能漏掉组外祖先绑定，按图元 UID 从整图补查 events。
-- instance 可继承自祖先。bbox 是视口或几何框，文本 anchor 并非字形边缘。geometry_only 只有几何证据。CSS 决定可见性、无尺寸或不支持的变换按证据不足处理。
-- data 内嵌 SVG 和较长 data URI 由签名代替。仅需核对资源原文或编码时用 detail --id EV001 --raw，或 extract --group G002 --raw 读取小范围 XML。避免输出整图或无关长表。
+- N 关联对应图元、文字、路径和节点级事件。查全局按钮直接用 EV 编号。G 可查分组及直属绑定，分组的 children 指向直属子对象。按名称不唯一时用 UID 或路径。跨层事件不能随意归给本组。
+- 分类有 nodes、icons、texts、links、shapes、events、groups、checks、diagnostics。分类作选择器表示该类全部行，适合检查漏画、额外节点和整类规则。--only 指定返回分类，--fields 指定逗号分隔的字段路径。分类不同、字段不同仍可一次取并集。数组用数字下标。不存在的字段省略，显式 null 和 false 保留。
+- 摘要中未见标签不能证明事件内没有相关字段。只有规则要求时才补查相应对象。内嵌 SVG 或较长 data URI 保留签名，无法验证其原文则列待确认。diagnostics 仅作实图核对。
+- 通用表行共享 64 KiB 预算。complete=false 或存在 next_offset 时，合并未完成分类，从同一快照投影必要字段。过长内容按分类分块，不能把截断结果当完整数据。覆盖不明时列待确认。
+
+## 范围和快照
+
+- 仅用户明确指定分组时给首次命令加 --group G006 或完整路径。整图需覆盖所有适用层和组外内容。同组统计已含下级，不重复累加。现有快照已固定范围，补查无需再次指定。
+- 快照只保存 SVG 取证数据，有效期 30 分钟。源文件变化、范围变化或过期时重新获取本轮摘要，禁止混用失效编号。
+- 禁止临时文件时首轮加 --no-cache。无快照且确需补查时，保持输入与分组不变，用 --select N02,N05,EV003 合并为一次提取，可配 --only 和 --fields。不能对每个对象重跑。

@@ -75,6 +75,12 @@ def batch_tables(data):
 def scan(path, selector=None, limit=8, *, batch=False):
     doc = Inspector(Source(path))
     data = scope_data(doc, resolve_group(doc, selector)) if selector else doc.data
+    return scan_data(doc, data, limit, batch=batch)
+
+
+def scan_data(doc, data, limit=8, *, batch=False):
+    """Use the same parsed document for route recognition and generic fallback."""
+    path = doc.source.name
     summary = data["summary"]
     out = {k: summary[k] for k in ("file", "canvas", "scope", "layer_count", "group_count",
                                     "icon_count", "event_count", "text_count", "link_candidates",

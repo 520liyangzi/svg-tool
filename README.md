@@ -123,23 +123,35 @@ python install_skill.py "D:\CodeAgent\skills"
 
 会生成含完整命令行工具的 `topology-verify` 文件夹。已有同名目录时停止，避免覆盖。省略路径则生成到工程的 `local/skills/topology-verify`，可整体移到内网。若直接复制工程的 `skills/topology-verify` 子目录会缺少根目录的解析工具。运行需要 Python 3.9+，不依赖浏览器、服务、API Key 或额外的 Python 包。
 
+**升级已有独立安装**　更新工程后，指定 CodeAgent 实际加载的技能父目录。升级前，安装器会将旧版完整备份到技能父目录旁的隐藏目录，并打印备份位置。新版覆盖自带脚本和说明，保留单独添加的知识库等文件。需要对上级目录有写权限。直接加载工程中 SKILL.md 的用户只需更新工程。
+
+```bash
+git pull --ff-only
+python install_skill.py "D:\CodeAgent\skills" --update
+```
+
 **核对演示**　[MML 回显](examples/verify/result.mml.txt) 和 [JSON](examples/verify/input.json) 是等价的合成输入，任选其一。[演示规则](examples/verify/rules.md) 仅用于这组样本。对 [before.svg](examples/before.svg) 应有 7 条规则通过。对 [after.svg](examples/after.svg) 应定位到 R07，P1 提示使用了合并损耗 2.36 dB，而规则要求单点损耗 1.12 dB。
 
 ### OTDR 验收
 
-将中英文 DSP OPTPATHQUALITYDET 单条回显保存为 UTF-8 文件。下面的命令在工程根目录执行，独立安装时改用安装目录内的 `scripts` 路径。
+让 CodeAgent 读取 [SKILL.md](skills/topology-verify/SKILL.md)。提供本次 DSP OPTPATHQUALITYDET 的 UTF-8 文件路径、已审规则和 SVG 或单图 ZIP 路径。若想让模型只接触筛选后的数据，可先在本机运行第一条命令，单独交付输出 JSON。直接粘贴的原始回显已经进入当前会话，后续筛选无法撤回原文。
 
 ```bash
-python skills/topology-verify/scripts/parse_opt_path_mml.py mml.txt
-python skills/topology-verify/scripts/parse_opt_path_mml.py mml.txt --verify
-python -B skills/topology-verify/scripts/scan.py actual.svg --batch
+python -B skills/topology-verify/scripts/parse_opt_path_mml.py examples/verify/otdr/input.mml.txt --verify
+python -B skills/topology-verify/scripts/verify_svg.py examples/verify/otdr/actual.svg
 ```
 
-第一条命令可单独使用，省略文件名时从标准输入读。输出为 retCode 和本次、上次、上下行的节点与诊断建议共八个数组。节点表按六列读取，列间至少两个空格或制表符。保留原始节点顺序及反射率、损耗的字符串精度。脚本仅解析已有回显，不下发命令。
+1. 业务侧只接收解析器产生的五字段 JSON。回显和同结构 JSON 走相同的字段白名单。普通模式和 `--verify` 的区别仅在排版。节点表按六列读取，列间至少两个空格或制表符，保留节点原序和损耗、反射率的字符串精度。缺段、缺计数或计数不符返回 `null`，明确 0 条返回 `[]`。查询状态看 `retCode`。
+2. 结合[示例规则](examples/verify/otdr/rules.md)推导预期。验证器只提取实际图的结构和事件，分排和共用图线均按 BBP 到 RRU 展示。弹窗中的测量位置沿发端累计，不能反推预期。图元缺标时，仅在本次输入里存在唯一匹配的已标模板时显示推定名称。多个图层不强行拼接。布局不支持时复用同一份解析结果，输出通用批量表。
+3. 优先核对摘要。若已能判断，直接结束。否则汇总所有疑点和缺字段，用首行 SNAPSHOT 后的编号替换 TOKEN，一次补查。示例中 3 个节点的 6 个开关可一次核完。
 
-验图只需后两条命令，由 CodeAgent 自动调用。`--verify` 多输出 sections 和 warnings，rowLines 可追溯原文。缺段和明确 0 条要区别处理。单个文件内有多条 RETCODE 或重复段落时，先确认批次并分开处理。上下行反转、合并、补位、建议和图层条件以审核过的规则为准。报告列出下行链路、上行链路、处理建议，再给异常及待确认项。
+```bash
+python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN N01 N03 N05 --only events --fields owner,data.messageTipDesc.defaultShow,data.toggleDesc.defaultActive
+```
 
-`--batch` 一次输出分组、图元、文本、连接、形状、告警和事件的绑定与内容。各表按 fields 对应 rows，行数据共用 64 KiB 预算。若 complete 为 false，按[局部取证说明](skills/topology-verify/references/svg-tool.md)补读带 next_offset 的分类。不带 --batch 时仍为每类 8 条的快速预览。仅当复杂坐标缺计算依据且已明确许可时可读取相关 Java 方法。静态验收不验证实际点击或 Canvas 渲染。
+[合成样例](examples/verify/otdr/actual.svg)故意将下行 BBP 的 defaultShow 和上行 RRU 的 defaultActive 设为 true，对应规则 4 的两处违规。使用 `--fields` 时，缺失字段省略，显式 null 或 false 原样保留。也可用 `--only icons,texts` 核对图标和文字。多图同时传入时，用 `F1:N02 F2:N05` 区分编号。
+
+本轮快照仅保存 SVG 证据和源文件标识，写入系统临时目录，30 分钟后失效，在下次创建快照时清理过期文件。源文件变化后须重新提取。禁止临时落盘时加 `--no-cache`，需要明细再加 `--select N01,N03,N05` 统一读取。更多用法见[批量取证说明](skills/topology-verify/references/svg-tool.md)。旧的 `scan.py --batch` 和 `otdr_routes.py --format ai` 可独立使用。静态验收不执行 MML 或实际点击。
 
 ## 命令行与 AI 集成
 

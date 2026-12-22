@@ -1,4 +1,4 @@
-"""Offline CLI regression tests using only synthetic MML replies."""
+"""Offline CLI regressions using only synthetic MML replies and business JSON."""
 import json
 from pathlib import Path
 import subprocess
@@ -11,6 +11,7 @@ from install_skill import BASE, NAME, install
 
 SCRIPT = Path("scripts") / "parse_opt_path_mml.py"
 PARSER = BASE / "skills" / NAME / SCRIPT
+MODES = ((), ("--verify",))
 DETAIL = """本次下行光路质量探测详细信息
 节点编号  节点类型  故障类型  距离(m)  反射率(dB)  损耗(dB)
 1  连接器  无  105  -42.00  0.00
@@ -22,6 +23,11 @@ DIAGNOSIS = """本次上行光路质量探测诊断结果分析
 """
 SUCCESS = "RETCODE = 0\n"
 ONE = "(结果个数 = 1)\n"
+NODE = dict(nodeNumber=1, type="下行", nodeType="连接器", faultType="无",
+            distance=105, reflectivity="-42.00", loss="0.00")
+NO_SECTIONS = dict(retCode=0, downlinkNodes=None, uplinkNodes=None,
+                   downlinkDiagnosis=None, uplinkDiagnosis=None)
+CURRENT = dict(NO_SECTIONS, downlinkNodes=[NODE], uplinkDiagnosis=["检查连接器 A"])
 
 
 class OptPathMmlTests(unittest.TestCase):
@@ -29,19 +35,29 @@ class OptPathMmlTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-B", str(parser), *args],
                                 input=reply, encoding="utf-8", capture_output=True)
         self.assertEqual(result.returncode, expected, result.stderr)
-        if not expected:
-            return json.loads(result.stdout)
+        if expected:
+            self.assertEqual(result.stdout, "")
+        else:
+            self.assertEqual(result.stderr, "")
+        return result.stdout, result.stderr
+
+    def assert_reply(self, reply, expected):
+        for args in MODES:
+            with self.subTest(args=args):
+                stdout, _ = self.invoke(reply, *args)
+                self.assertEqual(json.loads(stdout), expected)
+
+    def assert_isolated(self, clean, variants, expected):
+        # Compare everything available to the downstream verifier, including diagnostics.
+        for args in MODES:
+            reference = self.invoke(clean, *args)
+            self.assertEqual(json.loads(reference[0]), expected)
+            for label, reply in variants.items():
+                with self.subTest(args=args, variant=label):
+                    self.assertEqual(self.invoke(reply, *args), reference)
 
     def test_chinese_stdin_exact_schema(self):
-        actual = self.invoke(SUCCESS + DETAIL + ONE + DIAGNOSIS)
-        self.assertEqual(actual, {
-            "retCode": 0,
-            "downlinkNodes": [dict(nodeNumber=1, type="下行", nodeType="连接器", faultType="无",
-                                   distance=105, reflectivity="-42.00", loss="0.00")],
-            "uplinkNodes": [], "downlinkDiagnosis": [], "uplinkDiagnosis": ["检查连接器 A"],
-            "previousDownlinkNodes": [], "previousUplinkNodes": [],
-            "previousDownlinkDiagnosis": [], "previousUplinkDiagnosis": [],
-        })
+        self.assert_reply(SUCCESS + DETAIL + ONE + DIAGNOSIS, CURRENT)
 
     def test_english_file_in_installed_skill(self):
         reply = """RETCODE = 0
@@ -51,63 +67,120 @@ Node Number  Node Type  Fault Type  Distance(m)  Reflectivity(dB)  Loss(dB)
 (Number of results = 1)
 Previous Uplink Optical Path Quality Detection Diagnosis Result Analysis
 Fault Cause and Handling Suggestions
+Discard this suggestion
+(Number of results = 1)
+Current Uplink Optical Path Quality Detection Diagnosis Result Analysis
+Fault Cause and Handling Suggestions
 Check connector A
 Check connector B
 (Number of results = 2)
 """
+        node = dict(nodeNumber=2, type="下行", nodeType="Optical Connector", faultType="No Fault",
+                    distance=0, reflectivity="--", loss="1.20")
+        expected = dict(NO_SECTIONS, downlinkNodes=[node],
+                        uplinkDiagnosis=["Check connector A", "Check connector B"])
         with tempfile.TemporaryDirectory() as tmp:
             parser = install(Path(tmp) / "本地 Agent") / SCRIPT
             source = Path(tmp) / "光路 回显.txt"
-            source.write_text(reply, encoding="utf-8")
-            data = self.invoke("", source, "--verify", parser=parser)
-        self.assertEqual(data, self.invoke(reply, "--verify"))
-        self.assertEqual(data["downlinkNodes"], [
-            dict(nodeNumber=2, type="下行", nodeType="Optical Connector", faultType="No Fault",
-                 distance=0, reflectivity="--", loss="1.20")])
-        key = "previousUplinkDiagnosis"
-        self.assertEqual(data[key], ["Check connector A", "Check connector B"])
-        self.assertEqual(data["sections"][key]["declared"], 2)
-        self.assertEqual(data["sections"][key]["rowLines"], [8, 9])
-
-    def test_previous_uplink_nodes_derive_direction_from_title(self):
-        previous = DETAIL.replace("本次下行", "上次上行")
-        data = self.invoke(SUCCESS + DETAIL + ONE + previous + ONE)
-        self.assertEqual(data["previousUplinkNodes"], [dict(data["downlinkNodes"][0], type="上行")])
+            source.write_text(reply, encoding="utf-8-sig")
+            for args in MODES:
+                with self.subTest(args=args):
+                    output = self.invoke("", source, *args, parser=parser)
+                    self.assertEqual(output, self.invoke(reply, *args))
+                    self.assertEqual(json.loads(output[0]), expected)
 
     def test_missing_count_preserves_next_section(self):
-        data = self.invoke(SUCCESS + DETAIL + DIAGNOSIS, "--verify")
-        self.assertIsNone(data["sections"]["downlinkNodes"]["declared"])
-        self.assertEqual(data["sections"]["downlinkNodes"]["rowLines"], [4])
-        self.assertEqual(data["uplinkDiagnosis"], ["检查连接器 A"])
-        self.assertEqual(data["sections"]["uplinkDiagnosis"]["rowLines"], [7])
-        self.assertTrue(data["warnings"])
+        self.assert_reply(SUCCESS + DETAIL + DIAGNOSIS, dict(CURRENT, downlinkNodes=None))
 
-    def test_empty_section_is_present(self):
+    def test_empty_section_is_distinct_from_missing(self):
         empty = "本次上行光路质量探测详细信息\n(结果个数 = 0)\n"
-        data = self.invoke(SUCCESS + empty, "--verify")
-        self.assertEqual(set(data["sections"]), {"uplinkNodes"})
-        self.assertEqual(data["sections"]["uplinkNodes"]["declared"], 0)
-        self.assertEqual(data["sections"]["uplinkNodes"]["rowLines"], [])
-        self.assertEqual(data["uplinkNodes"], [])
-        self.assertEqual(data["downlinkNodes"], [])
+        empty += "本次下行光路质量探测诊断结果分析\n(结果个数 = 0)\n"
+        self.assert_reply(SUCCESS + empty, dict(NO_SECTIONS, uplinkNodes=[], downlinkDiagnosis=[]))
 
-    def test_count_mismatch_and_invalid_distance(self):
-        mismatch = self.invoke(SUCCESS + DETAIL + "(结果个数 = 2)\n", "--verify")
-        self.assertEqual(mismatch["sections"]["downlinkNodes"]["declared"], 2)
-        self.assertEqual(len(mismatch["downlinkNodes"]), 1)
-        self.assertTrue(mismatch["warnings"])
-        invalid = self.invoke(SUCCESS + DETAIL.replace("105", "bad") + ONE, "--verify")
-        self.assertEqual(invalid["downlinkNodes"], [])
-        self.assertTrue(invalid["warnings"])
+    def test_bad_counts_and_distances_invalidate_only_the_affected_section(self):
+        bad_row = "2  连接器  无  bad  -42.00  0.00\n"
+        for section in (DETAIL + "(结果个数 = 2)\n", DETAIL + "(结果个数 = bad)\n",
+                        DETAIL.replace("105", "bad") + ONE, DETAIL + bad_row + ONE):
+            with self.subTest(section=section):
+                self.assert_reply(SUCCESS + section + DIAGNOSIS, dict(CURRENT, downlinkNodes=None))
+        self.assert_reply(SUCCESS + DETAIL + ONE + DIAGNOSIS.replace("= 1", "= 0"),
+                          dict(CURRENT, uplinkDiagnosis=None))
 
     def test_missing_and_nonzero_return_codes(self):
-        missing = self.invoke(DIAGNOSIS, "--verify")
-        self.assertIsNone(missing["retCode"])
-        self.assertTrue(missing["warnings"])
-        self.assertEqual(self.invoke("RETCODE = 17\n" + DIAGNOSIS)["retCode"], 17)
+        self.assert_reply(DIAGNOSIS, dict(CURRENT, retCode=None, downlinkNodes=None))
+        self.assert_reply("RETCODE = 17\n" + DIAGNOSIS, dict(CURRENT, retCode=17, downlinkNodes=None))
 
     def test_refuses_to_merge_replies(self):
-        self.invoke(SUCCESS + DETAIL + ONE + SUCCESS + DIAGNOSIS, expected=2)
+        history = DIAGNOSIS.replace("本次", "上一次").replace("检查连接器 A", "历史建议")
+        for reply in (SUCCESS + DETAIL + ONE + SUCCESS + DIAGNOSIS,
+                      "RETCODE = 0  RETCODE = 1\n" + DIAGNOSIS):
+            for args in MODES:
+                with self.subTest(args=args, reply=reply):
+                    output = self.invoke(reply, *args, expected=2)
+                    self.assertIn("RETCODE", output[1].upper())
+                    self.assertEqual(self.invoke(reply + history * 2, *args, expected=2), output)
+
+    def test_history_cannot_change_the_verification_input(self):
+        head = SUCCESS + DETAIL + ONE
+        tail = DETAIL.replace("下行", "上行") + ONE + DIAGNOSIS + DIAGNOSIS.replace("上行", "下行")
+        expected = dict(CURRENT, uplinkNodes=[dict(NODE, type="上行")],
+                        downlinkDiagnosis=["检查连接器 A"])
+        previous = (DETAIL + ONE + tail).replace("本次", "上次").replace("105", "998877")
+        previous = previous.replace("检查连接器 A", "历史建议 B")
+        broken = previous.replace("上次", "上一次").replace("998877", "非法距离").replace(ONE, "")
+        english = """Previous Uplink Optical Path Quality Detection Details
+3  History Only  Fault  invalid  --  --
+(Number of results = 72)
+Previous Downlink Optical Path Quality Detection Diagnosis Result Analysis
+Old advice
+(Number of results = bad)
+"""
+        self.assert_isolated(head + tail, {
+            "历史在前": SUCCESS + previous + DETAIL + ONE + tail,
+            "历史在后": head + tail + previous,
+            "修改并重复历史": head + previous.replace("998877", "753951") + previous + tail,
+            "历史无计数": head + broken + broken + tail,
+            "英文历史计数损坏": head + english + english + tail,
+        }, expected)
+        self.assert_isolated(SUCCESS, {"仅历史": SUCCESS + previous + broken + english}, NO_SECTIONS)
+
+    def test_history_cannot_supply_a_missing_current_count(self):
+        # The first count after the incomplete section belongs to a different period.
+        incomplete = SUCCESS + DIAGNOSIS.removesuffix(ONE)
+        continuation = DETAIL + ONE
+        variants = {}
+        for heading in ("上一次下行光路质量探测诊断结果分析", "上次下行光路质量探测诊断…",
+                        "Previous Uplink Optical Path Quality Detection Details"):
+            variants[heading] = incomplete + heading + "\n过期建议\n(结果个数 = 3)\n" + continuation
+        self.assert_isolated(incomplete + continuation, variants, dict(CURRENT, uplinkDiagnosis=None))
+
+    def test_json_allowlist_applies_to_both_directions_and_each_node(self):
+        current = dict(CURRENT, uplinkNodes=[dict(NODE, type="上行")], downlinkDiagnosis=[])
+        variants = {}
+        for value in ("历史建议 A", {"deep": ["历史建议 B"]}):
+            extra = dict(previousDownlinkNodes=[value], previousUplinkNodes=[value],
+                         previousDownlinkDiagnosis=[value], previousUplinkDiagnosis=[value],
+                         warnings=[value], sections={"downlinkNodes": {"rowLines": [99]}},
+                         detectTime=value, bbpInfo=value, raw=value)
+            dirty = dict(current, **extra)
+            for key in ("downlinkNodes", "uplinkNodes"):
+                dirty[key] = [dict(current[key][0], **extra)]
+            variants[str(value)] = json.dumps(dirty, ensure_ascii=False)
+        self.assert_isolated(json.dumps(current), variants, current)
+
+    def test_json_missing_fields_are_not_filled_from_history(self):
+        reply = dict(uplinkNodes=[], previousDownlinkNodes=[NODE], previousUplinkDiagnosis=["历史建议"])
+        self.assert_reply(json.dumps(reply), dict(NO_SECTIONS, retCode=None, uplinkNodes=[]))
+
+    def test_json_does_not_pass_nested_objects_as_scalar_values(self):
+        hidden = {"previousDownlinkDiagnosis": ["历史建议"]}
+        reply = dict(CURRENT, downlinkNodes=[dict(NODE, loss=hidden)],
+                     uplinkDiagnosis=[hidden], downlinkDiagnosis=["保留本次建议"])
+        self.assert_reply(json.dumps(reply), dict(NO_SECTIONS, downlinkDiagnosis=["保留本次建议"]))
+
+    def test_json_invalid_distance_invalidates_only_its_direction(self):
+        reply = dict(CURRENT, downlinkNodes=[NODE, dict(NODE, nodeNumber=2, distance="bad")])
+        self.assert_reply(json.dumps(reply), dict(CURRENT, downlinkNodes=None))
 
 
 if __name__ == "__main__":

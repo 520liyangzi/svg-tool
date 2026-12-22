@@ -1,6 +1,8 @@
 # 供内网 CodeAgent 使用
 
-按已审核规则验收时，直接遵循 [topology-verify](skills/topology-verify/SKILL.md)。原始输入可用 MML、JSON、日志或表格。DSP OPTPATHQUALITYDET 用内置脚本解析一次，SVG 用批量模式提取一次。优先复用这两份结果，缺少证据时再做局部查询。验收期间默认不查 Java 实现，只有复杂坐标且已获许可时可以查看对应计算方法。
+按审核过的规则验收时，直接遵循 [topology-verify](skills/topology-verify/SKILL.md)。对于 DSP OPTPATHQUALITYDET，把文件路径直接交给脚本。业务事实只取本次解析 JSON 的 retCode、downlinkNodes、uplinkNodes、downlinkDiagnosis 和 uplinkDiagnosis，禁止从实图补预期。先按规则推导链路，再用 verify_svg.py 的摘要核对。仅有差异或规则所需字段缺失时才合并编号，使用同一快照一次补查。验收默认不查 Java，只有复杂坐标且已获许可时可以查看对应计算方法。
+
+## 手动排查
 
 以下为手动查询和差异排查用法。在 svg_tool.py 所在目录执行。路径用引号。不需要读取整张 SVG 或完整导出 JSON。
 

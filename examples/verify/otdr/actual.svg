@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="240" viewBox="0 0 820 240"
+     font-family="sans-serif" font-size="15" text-anchor="middle" fill="#19344b">
+  <title>OTDR 双向光路示例</title>
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="6" refY="6"
+            markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 12 6 0 12Z" fill="#19344b"/>
+    </marker>
+    <symbol id="fault" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="11" stroke="white" stroke-width="2"/>
+      <path d="M12 6V13 M12 17V17.2" stroke="white" stroke-width="2.6" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+  <g id="otdr-demo" class="otdr-detect">
+    <rect width="820" height="240" fill="#f6f9fc"/>
+    <g id="bbp" data-info='[
+      {"type":"messageTip","id":"down_bbp","messageTipDesc":{"text":"发光异常","defaultShow":true}},
+      {"type":"toggle","toggleDesc":{"filterValue":"down_bbp","defaultActive":false}}
+    ]'>
+      <rect data-icon="bbp_demo" x="24" y="36" width="112" height="168" rx="14" fill="#19344b"/>
+      <text x="80" y="127" fill="white" font-weight="bold" font-size="21">BBP</text>
+      <use href="#fault" data-icon="fault_icon_demo" class="static" x="104" y="62" width="24" height="24" fill="#cb402b"/>
+      <use href="#fault" data-icon="fault_icon_demo" class="active" x="104" y="62" width="24" height="24" fill="#942813" display="none"/>
+    </g>
+    <g id="down" fill="#007e77">
+      <text x="166" y="56">下行</text>
+      <polyline points="136,74 166,74 196,74" stroke="#19344b" stroke-width="2" marker-mid="url(#arrow)"/>
+      <g>
+        <rect data-icon="fiber_demo" x="196" y="71" width="136" height="6"/>
+        <text x="264" y="56">85 m</text>
+      </g>
+      <g id="down-connector" data-info='[
+        {"type":"messageTip","id":"down_connector","messageTipDesc":{"text":"损耗过大","defaultShow":false}},
+        {"type":"toggle","toggleDesc":{"filterValue":"down_connector","defaultActive":false}}
+      ]'>
+        <rect data-icon="connector_demo" x="332" y="62" width="44" height="24" rx="6"/>
+        <text x="354" y="49">连接器</text>
+        <use href="#fault" data-icon="fault_icon_demo" class="static" x="342" y="62" width="24" height="24" fill="#cb402b"/>
+        <use href="#fault" data-icon="fault_icon_demo" class="active" x="342" y="62" width="24" height="24" fill="#942813" display="none"/>
+      </g>
+      <g>
+        <rect data-icon="fiber_demo" x="376" y="71" width="248" height="6"/>
+        <text x="500" y="56">155 m</text>
+      </g>
+      <polyline points="624,74 654,74 684,74" stroke="#19344b" stroke-width="2" marker-mid="url(#arrow)"/>
+    </g>
+    <g id="up" fill="#345eb5">
+      <text x="166" y="148">上行</text>
+      <polyline points="196,166 166,166 136,166" stroke="#19344b" stroke-width="2" marker-mid="url(#arrow)"/>
+      <g>
+        <rect data-icon="fiber_demo" x="196" y="163" width="136" height="6"/>
+        <text x="264" y="148">85 m</text>
+      </g>
+      <g id="up-connector">
+        <rect data-icon="connector_demo" x="332" y="154" width="44" height="24" rx="6"/>
+        <text x="354" y="141">连接器</text>
+      </g>
+      <g>
+        <rect data-icon="fiber_demo" x="376" y="163" width="248" height="6"/>
+        <text x="500" y="148">155 m</text>
+      </g>
+      <polyline points="684,166 654,166 624,166" stroke="#19344b" stroke-width="2" marker-mid="url(#arrow)"/>
+    </g>
+    <g id="rru" data-info='[
+      {"type":"messageTip","id":"up_rru","messageTipDesc":{"text":"反射过强","defaultShow":false}},
+      {"type":"toggle","toggleDesc":{"filterValue":"up_rru","defaultActive":true}}
+    ]'>
+      <rect data-icon="rru_demo" x="684" y="36" width="112" height="168" rx="14" fill="#19344b"/>
+      <text x="740" y="127" fill="white" font-weight="bold" font-size="21">RRU</text>
+      <use href="#fault" data-icon="fault_icon_demo" class="static" x="692" y="154" width="24" height="24" fill="#cb402b"/>
+      <use href="#fault" data-icon="fault_icon_demo" class="active" x="692" y="154" width="24" height="24" fill="#942813" display="none"/>
+    </g>
+  </g>
+</svg>
