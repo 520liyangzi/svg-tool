@@ -6,6 +6,7 @@
 <title>拓扑图工作台</title>
 <link rel="stylesheet" href="/app.css">
 <script defer src="/template.js"></script>
+<script defer src="/groups.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
@@ -22,7 +23,7 @@
 <header class="top"><div class="wrap row">
   <svg viewBox="0 0 36 36" class="brand"><rect width="36" height="36" rx="10" fill="#2f6cf6"/><g fill="none" stroke="#fff" stroke-width="2.3"><path d="M12 12h12v12H12z" opacity=".76"/><rect fill="#2f6cf6" x="7" y="7" width="8" height="8" rx="2"/><rect fill="#2f6cf6" x="21" y="21" width="8" height="8" rx="2"/></g><circle cx="24" cy="12" r="4" fill="#83ebde"/><circle cx="12" cy="24" r="3" fill="white"/></svg>
   <h1>拓扑图工作台</h1><small class="local">本机运行</small>
-  <button id="demo" class="plain push">加载示例</button><button id="help" class="plain">使用说明</button>
+  <button id="demo" class="plain push">加载示例</button><button id="layerDemo" class="plain">分层示例</button><button id="help" class="plain">使用说明</button>
 </div></header>
 <main class="wrap">
   <div class="ctrl row">
@@ -34,13 +35,30 @@
     <button id="metaBtn" hidden>填写字段</button>
     <span id="source" class="ellipsis quiet">支持 SVG、ZIP 和 JSON</span>
     <button id="clear" class="plain quiet" hidden>清空当前图</button>
-    <button id="compare" class="push" title="分别导入图 A 和图 B 后比较两张选中图"><svg><use href="#ico-next"/></svg>对比 A / B</button>
+    <button id="compare" class="push" title="对比选定的完整 SVG，不受当前分组筛选影响"><svg><use href="#ico-next"/></svg>对比 A / B</button>
   </div>
   <div id="status" role="alert" hidden></div>
+  <section id="groupBar" class="panel" hidden aria-label="SVG 分组">
+    <div class="row groupNav">
+      <button id="browseGroups"><svg viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>分组树<span id="groupTotal"></span></button>
+      <button id="showAll">全图</button>
+      <div id="layerTabs" class="row" aria-label="顶层分组"></div>
+    </div>
+    <div id="groupActions" hidden>
+      <div id="crumbs" class="row"></div>
+      <div class="row actions">
+        <button class="plain" id="groupSource">查看 g 源码</button>
+        <button class="plain" id="groupSvg">下载本组 SVG</button>
+        <button class="plain" id="groupJson">本组 JSON</button>
+        <label id="revealField" hidden><input type="checkbox" id="reveal">显示隐藏组</label>
+        <label><input type="checkbox" id="syncGroup">HTML 只看本组</label>
+      </div>
+    </div>
+  </section>
   <div class="workspace">
     <section class="panel" id="staticPanel">
       <div class="row heading">
-        <h2><svg><use href="#ico-img"/></svg>SVG 原图</h2>
+        <h2><svg><use href="#ico-img"/></svg><span id="svgTitle">SVG 原图</span></h2>
         <button id="downloadSVG" class="square push" aria-label="下载当前 SVG" title="下载当前 SVG" disabled><svg><use href="#ico-save"/></svg></button>
         <button class="square enlarge" title="放大预览 / 还原" aria-label="放大 SVG 预览"><svg><use href="#ico-max"/></svg></button>
       </div>
@@ -99,6 +117,20 @@
 </main>
 <input type="file" id="file" accept=".svg,.zip,.json" multiple hidden>
 <input type="file" id="template" accept=".html,.htm" hidden>
+<dialog id="groupDialog" aria-labelledby="groupHeading">
+  <div class="row heading"><h2 id="groupHeading">分组树</h2><small id="treeCount"></small><button class="close square push" aria-label="关闭">×</button></div>
+  <div class="row tools">
+    <input id="groupSearch" type="search" placeholder="搜索 class、ID、编号或 XML 路径" aria-label="搜索分组">
+    <button class="plain" id="expandAll">全部展开</button><button class="plain" id="collapseAll">只看顶层</button>
+  </div>
+  <div id="treeRows"></div>
+  <div class="row bottom"><small>点击组名即可单独查看。首行统计包含子组，下方为直属数量。</small><button id="moreGroups" class="push" hidden>显示更多</button></div>
+</dialog>
+<dialog id="sourceDialog">
+  <div class="row heading"><h2>分组 XML</h2><button id="copyXml" class="plain push">复制</button><button class="close square" aria-label="关闭">×</button></div>
+  <p id="xmlPath"></p>
+  <textarea id="xmlText" spellcheck="false" readonly aria-label="分组 XML 源码"></textarea>
+</dialog>
 <dialog id="meta">
   <div class="row heading"><h2>选填字段</h2><button class="close square push" aria-label="关闭">×</button></div>
   <div class="metaBody">
@@ -130,6 +162,10 @@
   <div class="how">
     <h3>导入拓扑数据</h3>
     <p>选择或拖入一个 SVG、单图 ZIP、一份 JSON，或直接粘贴数组。一次导入多个 SVG 时，会放在同一组的 data 数组里。切换左侧图片只改变静态预览和解析目标。</p>
+    <h3>浏览 SVG 分组</h3>
+    <p>点击顶层组名可单看一层。“分组树”按实际嵌套展开，可搜索 class、ID、编号或路径。点击任意一行后，左侧预览、结构解析和单图报告都限定到该组。点击“全图”恢复。原图下载始终保留完整文件。</p>
+    <p>“本组 JSON”保留原文件编号和路径。“下载本组 SVG”带画布、祖先变换和共享定义。若组默认隐藏，可勾选“显示隐藏组”，仅影响预览和导出的独立图。“查看 g 源码”显示重新序列化的原组 XML。</p>
+    <p>默认右侧仍接收完整数组。勾选“HTML 只看本组”后，模板和交互 HTML 下载只使用当前图片的分组副本，不修改原始数据。依赖上层事件或其他组的交互请在全图验证。A / B 对比始终使用两张完整 SVG。</p>
     <h3>验证交互</h3>
     <p>右侧上传自包含的 HTML，或将模板放到 <code>templates/topology.html</code> 后刷新页面，模板在 A、B 两组间共用。页面将全部数据填入 <code>${topoData}</code>。推荐在脚本里写 <code>const data = ${topoData}</code>。若前台模板要求直接插入 JSON 原文，请切换为“原样替换”。</p>
     <p>只在本机解析。模板中的脚本会在隔离的框架中运行，请使用来源可信的模板。依赖外部资源、浏览器存储或父窗口的模板可能无法正常工作。下载的交互 HTML 包含原始数据和模板代码。</p>

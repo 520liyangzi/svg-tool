@@ -3,8 +3,9 @@ from collections import Counter, defaultdict
 from xml.etree import ElementTree as ET
 import re
 from geom import geometry
+from group_index import build_groups
 from templates import fingerprint
-from reader import tag, compact, event_header, decode_events, XLINK, walk_tables
+from reader import tag, compact, event_header, decode_events, XLINK, walk_tables, visibility_attrs
 
 DEFS = set("defs symbol marker mask clipPath pattern filter linearGradient radialGradient".split())
 PRIMITIVES = set("path polyline line polygon circle rect ellipse image foreignObject".split())
@@ -20,11 +21,11 @@ def local_attrs(n):
 
 
 def hidden(n):
-    style = dict(s.split(":",1) for s in n.get("style","").replace(" ","").split(";") if ":" in s)
+    props = visibility_attrs(n)
     def prop(k):
-        return style.get(k,n.get(k))
-    return (prop("display")=="none" or prop("visibility") in ("hidden","collapse")
-            or prop("opacity") in ("0","0.0","0%"))
+        return props.get(k, n.get(k, "")).strip().lower()
+    return (prop("display") == "none" or prop("visibility") in ("hidden", "collapse")
+            or bool(re.fullmatch(r"[+-]?(?:0+(?:\.0*)?|\.0+)%?", prop("opacity"))))
 
 
 def stable_id(n):
@@ -59,6 +60,7 @@ class Inspector:
         self.relate()
         order = {"bad_data_info":0, "missing_ref":1, "duplicate_id":8, "missing_icon":9}
         self.data["checks"].sort(key=lambda r:(r["level"]!="ERROR",order.get(r["code"],5)))
+        build_groups(self)
         self.data["summary"] = self.summary()
 
     def check(self,n,code,message,level="WARNING",**extra):
@@ -176,7 +178,7 @@ class Inspector:
             if candidate:
                 row["evidence"] = "explicit" if row["source"] and row["target"] else "geometry_only"
         elif kind in ("g","svg","a") or has_info:
-            if not icon or has_info or n.get("id") or n.get("class") or len(n):
+            if kind=="g" or not icon or has_info or n.get("id") or n.get("class") or len(n):
                 row = self.add("groups",n,**props,icon=icon,matrix=geo["matrix"])
         if row:
             parent = row["uid"]
@@ -221,11 +223,14 @@ class Inspector:
         if not any(self.data[k] for k in ("icons","links","texts","shapes")):
             self.check(self.root,"empty","没有发现受支持的可绘制节点")
 
-    def summary(self):
-        data = self.data
+    def summary(self, data=None):
+        if data is None:
+            data = self.data
         icons,events = data["icons"],data["events"]
         return dict(file=self.source.name,bytes=self.source.size,
                     canvas={k:self.root.get(k) for k in ("width","height","viewBox")},
+                    group_count=len(data["group_tree"]),
+                    layer_count=sum(g["is_layer"] for g in data["group_tree"]),
                     nodes=sum(self.counts.values()),tags=dict(self.counts),max_depth=self.depth,
                     icons=dict(Counter(i["icon"] for i in icons)),icon_count=len(icons),
                     icon_sources=dict(Counter(i["source"] for i in icons)),
@@ -241,6 +246,8 @@ class Inspector:
             raise ValueError("未找到解析编号 "+uid)
         row = self.by_id[uid]
         obj = dict(row)
+        if uid in self.group_by_uid:
+            obj["group"] = self.group_by_uid[uid]
         u = row.get("parent") or row.get("owner")
         ancestors = []
         while u:

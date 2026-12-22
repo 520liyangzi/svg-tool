@@ -36,6 +36,34 @@
 ]
 ```
 
+## 分层查看一张 SVG
+
+点右上角 **分层示例** 可加载 [layers.svg](examples/layers.svg)。两层复用了相同的位置、器件名和提示 ID。全图绘制时，后画的蓝色层覆盖绿色层。点击 **otdr-detect NORMAL**、**otdr-detect DETECTING** 可单独查看两种画面。勾选 **HTML 只看本组**，点击右侧合分波器，两个提示分别显示“链路正常”和“正在检测，请稍候”。
+
+1. **分组树** 按绘图区域的 `<g>` 实际嵌套建立，无需添加状态名或额外属性。最外层的每个 `g` 都是一个顶层分组。共同外壳下的状态组可在树里逐级展开。定义区内的组不计入，组外的绘图内容在全图中保留。
+2. 可以按 class、ID、编号、路径检索。选择任意组，左侧预览、分类列表和导出范围一起切换。点击路径里的上一级返回父组，点 **全图** 恢复。展开事件、图元或文本记录后，也可以跳转到所属分组。
+3. **查看 g 源码** 可复制单个 XML 片段。**下载本组 SVG** 会保留原画布、父级变换、样式、共享定义和组内事件，不裁切画布，不带祖先上的 data-info。文件会重新序列化，可能保留脚本等主动内容，请仅打开可信文件。**本组 JSON** 可交给 AI 阅读。**下载本组报告** 生成可离线打开的静态报告，报告内继续切换分组只会改变统计和列表。
+4. **显示隐藏组** 临时去掉选中组和上层的隐藏属性或内联样式，保留子组自己的隐藏设置。XML 片段、JSON 的 hidden 字段、原始下载和原始 TopoData 不变。外部样式表、脚本切换和 Canvas 逻辑以实际模板为准。
+5. 默认 HTML 收到完整数组。勾选 **HTML 只看本组** 后，右侧预览和交互 HTML 下载只传当前 TopoData 和当前图片，保留 tag、legend、subTag、additionalInfo 等字段，image 替换为独立分组 SVG。依赖父组事件、兄弟组或跨图切换时，请回到全图验证。
+
+### 按组查询和导出
+
+```bash
+python svg_tool.py layers examples/layers.svg --fields uid,label,stats
+python svg_tool.py groups examples/layers.svg --group DETECTING --depth 1
+python svg_tool.py events examples/layers.svg --group "otdr-detect DETECTING"
+python svg_tool.py icons examples/layers.svg --group G007
+python svg_tool.py extract examples/layers.svg --group DETECTING -o detecting.svg
+python svg_tool.py extract examples/layers.svg --group G009 --raw -o mux.xml
+python svg_tool.py export examples/layers.svg --group G009 -o mux.json --html mux.html
+```
+
+- `--group` 支持本图的解析编号、XML 路径、`#id`、原始 ID、完整 class 或单个类名，区分大小写，类名按完整词匹配。多组重名时会列出候选编号供选择。示例里的 G007 和 G009 分别是检测层的 fiber 和 mux，换图后请重新查询。
+- `groups --depth 1` 只列顶层，带 `--group` 时深度从选中组的 0 开始算。输出 depth 始终为原图层级。direct 是直接归属，stats 包含嵌套子组，groups 数量不含该组本身。图元按 data-icon 等规则计数，模板内部的装饰线条等不会重复统计。
+- `group_tree` 记录分组层级，`groups` 保留原有容器记录。带 data-icon 的 g 同时是图元和分组，沿用 E 编号。事件按绑定节点计数，组外祖先绑定只保留相关引用编号。子树导出的 UID、XML 路径、父组编号沿用整图坐标，summary 中的文件名、字节数、画布仍指向原文件。
+- `extract` 仅创建新的 SVG 或 XML 文件，不覆盖已有文件。需要显示隐藏组时，在独立 SVG 导出或 `export --html` 时加 `--reveal`。
+- **对比 A / B** 使用两张完整 SVG。按顶层分组隔离配对，HTML 差异报告可筛选图层。分组标识由自身的业务 ID、原始 ID、类名集合、分组名称及相同标识的出现顺序组成。匿名或完全同名的组调序后无法保证一一对应。若只对比某个子组，可先分别提取再执行 diff。
+
 ## 接入自己的 HTML
 
 通过右侧的“上传模板”选择文件。也可以将常用模板放到 [templates](templates/README.md) 目录，命名为 `topology.html`，刷新页面自动加载。该本地文件已加入 .gitignore。
@@ -49,7 +77,7 @@
 
 - **自动转义** 支持上述写法及 `JSON.parse('${topoData}')`。工具会对脚本中的尖括号、引号和换行做必要转义，运行时仍是原始字符串。
 - **原样替换** 对所有占位符插入序列化后的数组，不处理外围引号。模板已自行处理转义时适用。
-- 左侧使用静态预览，保留 v1 的属性过滤规则。右侧使用原始 SVG 及完整数组，实际点击、按钮、切图和弹窗由上传的 HTML 实现。[示例模板](examples/interactive.html) 只演示提示和静态/激活状态切换。
+- 左侧使用白名单静态预览。右侧默认使用原始 SVG 及完整数组，实际点击、按钮、切图和弹窗由上传的 HTML 实现。[示例模板](examples/interactive.html) 只演示提示和静态/激活状态切换。
 - 模板请使用可信的 UTF-8 单文件，内嵌 CSS、JS、字体和图片。预览采用带 sandbox 的 iframe，允许脚本，限制外部请求、同源存储和访问父页面。依赖外部基础设施的模板可能无法直接运行。下载的交互 HTML 保留模板代码，单独打开时不带工作台提供的隔离。
 - 页面只在本地处理数据。刷新会清空上传内容，下载结果包含实际业务数据，请自行保管。分享或提交工程前请检查模板、数据和导出的报告。
 - ZIP 上限 34 MiB，单张 SVG 及模板上限 32 MiB。使用单文件 JSON 导入时上限 64 MiB。
@@ -104,7 +132,7 @@ python svg_tool.py diff before.svg after.svg --fail-on-change
 ```
 
 - 列表默认返回 20 行，超过后用 --offset 20 继续，--limit 0 取消条数限制。--full 返回每行的完整记录。--fields uid,icon,bbox,events 只选指定字段。--pretty 为 JSON 缩进。
-- diff 的终端输出默认只展示每条前 5 个差异字段及短值。--section 可取 canvas、events、icons、texts、links、shapes、structure。--kind 可取 added、removed、modified。diff 的 --output 和 --html 总是保存全量对比，终端过滤条件不会限制这两个文件。export 同样保存全量解析。
+- diff 的终端输出默认只展示每条前 5 个差异字段及短值。--section 可取 canvas、events、icons、texts、links、shapes、structure。--kind 可取 added、removed、modified。diff 的 --output 和 --html 总是保存全量对比，终端过滤条件不会限制这两个文件。export 保存所选范围的完整解析。
 - 返回码 0 表示执行成功。--fail-on-change 在 diff 有差异时返回 1。--strict 在任何输入有告警或错误时返回 1。不可解析、参数错误和 I/O 失败返回 2。建议先用普通模式，重复 ID 等风险提示不一定影响实际显示。
 - 解析输入上限为每张 32 MiB，最大深度 110，最多 18 万个节点。不接受 DTD、实体声明或加密 ZIP。指定的输出路径可覆盖已有报告，请使用新目录。报告可能包含业务文本，请按内网数据管理要求保管。
 

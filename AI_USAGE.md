@@ -8,3 +8,19 @@
 4. 先运行 `python svg_tool.py diff A.svg B.svg --limit 3` 查看数量及影响范围。再用 --section、--kind、--keyword 过滤，--full 查看字段。more 为 true 时继续翻页。通过前后文件的 UID 与 path 分别核对，不能用同一 UID 跨文件定位。
 5. 主动排查目标外变化。区分配置变化、图元位置变化和业务错误，区分模板数量与实际设备数量。属于不同原始数据的样例不得判定为回归。无唯一标识或有效证据时标为待确认。
 6. 输出结论、来源文件、业务对象、定位路径、预期与实际、其他影响、未验证项。静态事件配置正常不能证明点击有效。需留档时运行 `python svg_tool.py diff A.svg B.svg -o diff.json --html diff.html`，不要把全量报告塞入上下文。
+
+## 遇到多层叠图时
+
+先列组，再读取目标子树。不要假定存在固定的状态名。以下命令可以直接对工程里的合成示例运行。
+
+```bash
+python svg_tool.py layers examples/layers.svg --fields uid,label,stats
+python svg_tool.py groups examples/layers.svg --group DETECTING --depth 1 --fields uid,label,children,stats
+python svg_tool.py events examples/layers.svg --group DETECTING --fields uid,owner,group_uid,type,key,label
+python svg_tool.py detail examples/layers.svg --group G009 --id EV002
+python svg_tool.py extract examples/layers.svg --group G009 --raw
+```
+
+- 从 layers 的顶层容器出发。如果只有一层，继续用 groups 查看它的子组。仅在定位到目标组后使用 --raw，避免一次读取整张图。
+- 同一 ID 可能出现在多个组里。通过原始 class、原始 ID 和 XML 路径回查 Java 创建该 g 的代码。用 group_uid 找到最近的 g，用 owner 核对事件绑定节点。统计时区分 direct 和包含后代的 stats，避免父子组重复计数。
+- 对比整图时关注 layer_label。针对单个组的局部对比，分别用 extract 生成两个独立 SVG 后执行 diff。不同文件中的编号可能变化，分别确认目标。交互若依赖祖先事件或兄弟组，必须回到完整模板验证。

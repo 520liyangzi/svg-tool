@@ -26,13 +26,22 @@ def event_ref(e):
     return [e["type"],e["key"]]
 
 
+def local_path(row):
+    """Keep XML paths relative to the layer, even if layers have been reordered."""
+    path = row["path"]
+    base = row.get("layer_path")
+    if base and (path == base or path.startswith(base + "/")):
+        return "." + path[len(base):]
+    return path
+
+
 def show(doc, section, row):
     if section=="canvas":
         return row
     if section=="events":
         owner = doc.by_id[row["owner"]]
         binding = owner.get("instance") or owner.get("original_id") or owner.get("attrs",{}).get("class")
-        return {"data":row["data"],"binding":binding or owner["path"],"index":row["index"]}
+        return {"data":row["data"],"binding":binding or local_path(row),"index":row["index"]}
     out = {k:row[k] for k in ("attrs","state","hidden","instance","matrix","bbox","anchor")
            if k in row}
     if section=="icons":
@@ -83,7 +92,7 @@ def key_for(doc,r,section,stage):
             return r["type"],r["key"]
         if stage=="event_owner":
             o = doc.by_id[r["owner"]]
-            return (r["type"],r["key"],o.get("instance") or o.get("original_id") or o["path"],r["index"])
+            return (r["type"],r["key"],o.get("instance") or o.get("original_id") or local_path(r),r["index"])
         return
     role = (r.get("icon") if section=="icons" else r["tag"],r.get("state"))
     identity = r.get("instance") or r["original_id"]
@@ -92,7 +101,7 @@ def key_for(doc,r,section,stage):
     if stage=="stable_role" and identity:
         return identity,role
     if stage=="stable_path" and identity:
-        return identity,r["path"]
+        return identity,local_path(r)
     if identity:
         return
     if section=="icons":
@@ -112,7 +121,7 @@ def key_for(doc,r,section,stage):
     if stage=="role" and section=="icons":
         return role
     if stage=="path":
-        return role,r["path"]
+        return role,local_path(r)
 
 
 def match_rows(a,b,section,left,right):
@@ -132,7 +141,10 @@ def match_rows(a,b,section,left,right):
             for i in sorted(indices):
                 key = key_for(doc,rows[i],section,stage)
                 if key is not None:
-                    keys[key].append(i)
+                    # Keep every matching stage, including geometry and fallback
+                    # paths, inside its own layer. Reused event IDs are common.
+                    layer = (rows[i].get("layer_key") or "") if section != "canvas" else ""
+                    keys[(layer, key)].append(i)
             maps.append(keys)
         for k,x in maps[0].items():
             y = maps[1].get(k,[])
@@ -161,7 +173,9 @@ def label(section,r):
 
 def change(section,x,y,reason,delta):
     kind = "added" if x is None else "removed" if y is None else "modified"
+    source = {} if section == "canvas" else (x or y)
     return dict(section=section,kind=kind,label=label(section,x or y),
+                layer_key=source.get("layer_key") or "",layer_label=source.get("layer_label") or "",
                 before_uid=(x or {}).get("uid"),after_uid=(y or {}).get("uid"),
                 before_path=(x or {}).get("path"),after_path=(y or {}).get("path"),
                 match=reason,changes=delta)

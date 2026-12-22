@@ -129,3 +129,49 @@ dialog .close{font-size:22px;line-height:1;padding:4px 10px}
 .optional input,.optional textarea{flex:1;min-width:0;padding:9px;resize:vertical;height:42px}
 .optional textarea{height:52px}
 @media(max-width:600px){.metaPair{grid-template-columns:1fr}.optional{flex-wrap:wrap}.optional textarea{flex-basis:100%}}
+
+/* Group navigation stays separate from the user's List<TopoData> picker. */
+#groupBar{margin-bottom:14px;font-size:13px}
+.groupNav,.actions,#crumbs{padding:8px 13px;gap:6px}
+.groupNav button{font-size:13px;border:0;padding:7px 11px;color:#335375}
+#browseGroups{background:#eff4fb;font-weight:600}
+#groupTotal{color:#657997;font-size:12px}
+#layerTabs,#crumbs{overflow-x:auto;min-width:0;gap:5px}
+#layerTabs button{display:block;max-width:min(38vw,320px);overflow:hidden;text-overflow:ellipsis}
+.groupNav button[aria-pressed=true]{color:#1755cb;background:#e7efff;font-weight:600}
+#groupActions{border-top:1px solid #e7edf6;display:flex;align-items:center;flex-wrap:wrap}
+#crumbs{flex:1 1 290px;gap:4px}
+#crumbs button{padding:4px;color:#245ec6}
+#crumbs .current{white-space:nowrap;color:var(--ink);font-weight:600}
+.actions{margin-left:auto;flex-wrap:wrap;padding-block:4px}
+.actions label{display:flex;align-items:center;gap:3px;cursor:pointer;white-space:nowrap;color:#425a78}
+.actions input{accent-color:var(--blue)}
+#groupSearch{flex:1 1 250px}
+#treeRows{height:55vh;overflow:auto;border-top:1px solid var(--line);padding-bottom:8px}
+.groupRow{display:flex;align-items:center;gap:3px;border-bottom:1px solid #edf1f7;padding:3px 10px 3px calc(10px + var(--indent))}
+.groupRow.focus{background:var(--pale)}
+.groupRow button{font-size:13px;background:transparent;border:0;border-radius:6px}
+.groupRow .fold{width:27px;height:27px;font-size:18px;padding:0}
+.groupRow .choose{flex:1;min-width:0;padding:7px 4px;text-align:left;justify-content:space-between;gap:10px}
+.groupRow .choose strong{display:block;overflow:hidden;text-overflow:ellipsis;color:var(--ink);font-weight:600}
+.groupRow .choose small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px;margin-top:3px}
+.groupRow .counts{color:#466588;flex:none;font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+.groupRow .counts small{color:#76859a}
+.groupRow .name{min-width:0}
+.groupRow code{margin-right:9px;font-weight:400;font-size:12px}
+#treeRows p,#xmlPath{margin:14px 18px;font-size:13px;overflow-wrap:anywhere;color:var(--quiet)}
+#xmlText{display:block;width:calc(100% - 36px);height:56vh;margin:12px 18px 18px;padding:14px;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere}
+#treeCount{margin-left:8px}
+@media(max-width:620px){
+  .top .wrap{gap:2px}.top button.plain{padding-inline:4px;font-size:12px}
+  .groupNav,.actions,#crumbs{padding:6px;gap:3px}
+  .groupNav button,.actions button.plain,.actions label{font-size:12px;padding:6px}
+  #layerTabs button{max-width:170px}
+  .groupRow .choose{display:block;overflow:hidden}
+  .groupRow .counts{text-align:left;display:block;white-space:normal;margin-top:4px}
+  .groupRow .counts small{white-space:normal}
+  .groupRow{padding-left:calc(4px + var(--indent) / 2)}
+  #groupDialog .tools{gap:5px}#groupDialog .bottom{padding:9px}
+  #groupDialog .bottom small{font-size:12px}
+}
+@media(max-width:390px){.brand{display:none}.top h1{font-size:15px}}

@@ -11,7 +11,11 @@ from xml.etree import ElementTree as ET
 from zipfile import BadZipFile
 import zlib
 
+from copy import copy
+
 from compare import compare
+from group_index import resolve_group, scope_data
+from group_svg import extract_group
 from inspector import Inspector
 from reader import LIMIT, Source, parse_xml, preview, read_zip
 from single import render_single
@@ -25,14 +29,15 @@ HTML = "text/html; charset=utf-8"
 STATIC = {"/": (WEB/"index.html", HTML)}
 for filename, media in (("index.html", HTML), ("app.css", "text/css; charset=utf-8"),
                         ("app.js", "text/javascript; charset=utf-8"),
+                        ("groups.js", "text/javascript; charset=utf-8"),
                         ("template.js", "text/javascript; charset=utf-8")):
     STATIC["/"+filename] = STATIC["/web/"+filename] = (WEB/filename, media)
-for filename in ("before.svg", "after.svg", "interactive.html"):
+for filename in ("before.svg", "after.svg", "layers.svg", "interactive.html"):
     STATIC["/examples/"+filename] = (BASE/"examples"/filename,
                                      HTML if filename.endswith(".html") else "image/svg+xml")
 # Account for JSON string escaping and compare requests containing two images.
 CAPS = {"/api/zip": LIMIT+2*1024**2, "/api/inspect": 2*LIMIT+65536,
-        "/api/single": 2*LIMIT+65536, "/api/compare": 4*LIMIT+65536}
+        "/api/group": 2*LIMIT+65536, "/api/single": 2*LIMIT+65536, "/api/compare": 4*LIMIT+65536}
 ZIP_TYPES = {"application/octet-stream", "application/zip", "application/x-zip-compressed",
              "application/x-zip", "multipart/x-zip"}
 
@@ -63,6 +68,20 @@ def process(path, raw):
         diff["checks"] = [d.data["summary"]["checks"] for d in (a,b)]
         return JSON, dumps({"diff": diff, "html": html_compare(a,b,diff)})
     doc = inspect_input(payload)
+    if path == "/api/group" or (path == "/api/single" and "group" in payload):
+        uid = resolve_group(doc, payload.get("group"))
+        reveal = payload.get("reveal", False)
+        if not isinstance(reveal, bool):
+            raise ValueError("reveal 只能为 true 或 false")
+        data = scope_data(doc, uid)
+        svg = extract_group(doc, uid, reveal=reveal)
+        img = preview(parse_xml(svg))
+        if path == "/api/single":
+            return HTML, render_single(data, img)
+        node = copy(doc.nodes[uid])
+        node.tail = None
+        return JSON, dumps(dict(data=data, preview=img, svg=svg, reveal=reveal,
+                                xml=ET.tostring(node, encoding="unicode")))
     img = preview(doc.root)
     if path == "/api/single":
         return HTML, render_single(doc.data, img)
@@ -72,7 +91,7 @@ def process(path, raw):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "SVG-Tool/1.1"
+    server_version = "SVG-Tool/1.2"
     timeout = 60
 
     def log_message(self, *args):

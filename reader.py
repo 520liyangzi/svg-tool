@@ -152,6 +152,17 @@ def walk_tables(value, loc=""):
             yield from walk_tables(item, f"{loc}[{i}]")
 
 
+def visibility_attrs(node):
+    """Recognize inline visibility without applying arbitrary user CSS."""
+    props = {}
+    for decl in node.get("style", "").split(";"):
+        key, _, value = decl.partition(":")
+        key = key.strip().lower()
+        if key in ("display", "visibility", "opacity"):
+            props[key] = re.sub(r"\s*!\s*important\s*$", "", value.strip(), flags=re.I).lower()
+    return props
+
+
 def preview(root):
     """Whitelist passive SVG primitives. No HTML, scripts, CSS, foreign refs or events."""
     allowed = set(("svg g defs symbol title desc rect circle line ellipse polygon polyline "
@@ -165,6 +176,7 @@ def preview(root):
                  "in in2 stdDeviation result values type flood-color flood-opacity display visibility").split())
     svg = deepcopy(root)
     def clean(e):
+        e.attrib.update(visibility_attrs(e))
         for k,v in list(e.attrib.items()):
             if (k not in attrs or any(c in v for c in ("\\", "/", "@", ":", ";"))
                     or ("url" in v.lower() and not re.fullmatch(r"url\(#[\w.-]+\)", v))):

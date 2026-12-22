@@ -30,16 +30,24 @@ def _pane(doc, side, preview):
 
 def _index(doc):
     summary = doc["summary"]
-    icons = {}
-    for i in doc["icons"]:
-        entry = icons.setdefault(i["icon"], {"n": 0, "sources": Counter(), "states": Counter()})
-        entry["n"] += 1
-        entry["sources"][i.get("source") or "unknown"] += 1
-        entry["states"][i.get("state") or "other"] += 1
-    texts = Counter(x["text"] for x in doc["texts"])
-    events = [{k: e.get(k) for k in ("uid", "type", "key", "label", "icons", "owner")}
+    layers = {}
+    for section in ("icons", "texts"):
+        for item in doc[section]:
+            key = item.get("layer_key") or ""
+            if key not in layers:
+                layers[key] = {"layer_key": key, "layer_label": item.get("layer_label") or "",
+                               "icons": {}, "texts": Counter()}
+            group = layers[key]
+            if section == "texts":
+                group["texts"][item["text"]] += 1
+            else:
+                entry = group["icons"].setdefault(item["icon"], {"n": 0, "states": Counter()})
+                entry["n"] += 1
+                entry["states"][item.get("state") or "other"] += 1
+    events = [{k: e.get(k) for k in ("uid", "type", "key", "label", "icons", "owner",
+                                     "layer_key", "layer_label")}
               for e in doc["events"]]
-    return {"summary": summary, "icons": icons, "texts": texts, "events": events,
+    return {"summary": summary, "layers": list(layers.values()), "events": events,
             "checks": doc.get("checks", [])}
 
 
@@ -92,7 +100,8 @@ nav{gap:22px;overflow-x:auto;padding:0 20px;border-bottom:1px solid var(--line)}
 nav span{font-size:12px;background:#f1f4f8;margin-left:6px;padding:1px 6px;border-radius:6px}
 nav .on span{background:#e7f1ff}
 .toolbar{justify-content:space-between;padding:15px 20px;flex-wrap:wrap;gap:8px 14px}.toolbar .sub{flex:1;min-width:250px}
-.filters{gap:8px;flex-wrap:wrap}input{max-width:100%;width:218px}
+.filters{gap:8px;flex-wrap:wrap;max-width:100%}input{max-width:100%;width:218px}
+#layer{max-width:min(270px,100%)}small.layer{color:var(--blue);overflow-wrap:anywhere}
 [hidden]{display:none!important}.scroll{overflow-x:auto}
 table{font-size:13px;text-align:left;width:100%;border-spacing:0;table-layout:fixed}
 td,th{padding:11px 20px;border-top:1px solid #e8edf3;overflow-wrap:anywhere;vertical-align:top}
@@ -127,6 +136,7 @@ _MIDDLE = r'''
 <nav id="tabs" aria-label="对比视图"></nav>
 <div class="toolbar"><div class="sub" id="help"></div>
 <div class="filters">
+<select id="layer" aria-label="图层"></select>
 <select id="section" aria-label="差异类别"></select>
 <select id="filter" aria-label="差异状态"></select>
 <input type="search" id="q" placeholder="搜索名称、内容或编号" aria-label="搜索">
@@ -155,13 +165,14 @@ function pairTips(){
  const index=new Map();
  for(const [side,doc] of [['a',a],['b',b]]) for(const e of events(doc)){
   const key=e.key==null||e.key===''?side+'/'+e.uid:String(e.key);
-  if(!index.has(key))index.set(key,{a:[],b:[]});
-  index.get(key)[side].push(e);
+  const layer_key=e.layer_key||'',pair=JSON.stringify([layer_key,key]);
+  if(!index.has(pair))index.set(pair,{key,layer_key,layer_label:e.layer_label,a:[],b:[]});
+  index.get(pair)[side].push(e);
  }
- return [...index.entries()].map(([key,g])=>{
-  const left=g.a,right=g.b;
+ return [...index.values()].map(g=>{
+  const {key,layer_key,layer_label,a:left,b:right}=g;
   const kind=!left.length?'added':!right.length?'removed':val(left.map(x=>x.label))===val(right.map(x=>x.label))?'same':'modified';
-  return {key,left,right,kind};
+  return {key,layer_key,layer_label,left,right,kind};
  });
 }
 const rank={modified:0,removed:1,added:2,same:3};
@@ -174,16 +185,32 @@ function counts(x,y){
   return {key,left,right,p,q,kind:!left?'added':!right?'removed':left===right?'same':'modified'};
  }).sort((x,y)=>byStatus(x,y)||Math.abs(y.right-y.left)-Math.abs(x.right-x.left));
 }
-const icons=counts(a.icons,b.icons),texts=counts(a.texts,b.texts);
+function layerCounts(section){
+ const x=new Map(a.layers.map(l=>[l.layer_key,l])),y=new Map(b.layers.map(l=>[l.layer_key,l]));
+ const result=[];
+ for(const layer_key of new Set([...x.keys(),...y.keys()])){
+  const left=x.get(layer_key),right=y.get(layer_key),layer_label=(left||right).layer_label;
+  for(const r of counts(left?.[section]||{},right?.[section]||{}))result.push({...r,layer_key,layer_label});
+ }
+ return result;
+}
+const icons=layerCounts('icons'),texts=layerCounts('texts');
 const maxOf=rows=>rows.reduce((n,r)=>Math.max(n,r.left,r.right),1);
 const checks=[...a.checks.map(r=>({...r,side:'A'})),...b.checks.map(r=>({...r,side:'B'}))];
 const views=[
- {id:'tips',name:'提示对照',rows:tips,desc:'按 messageTip 的 ID 对照提示文字。同一编号未必代表同一物理故障点。',heads:['状态','提示 ID','A · 提示文字','B · 提示文字'],widths:[14,32,27,27]},
- {id:'icons',name:'图元统计',rows:icons,desc:'按 data-icon 模板名称统计实例。位置、状态等变化见差异明细。',heads:['数量变化','图元类型','A · 实例','B · 实例'],widths:[16,32,26,26],max:maxOf(icons)},
- {id:'texts',name:'文本统计',rows:texts,desc:'按文本内容汇总出现次数，位置或节点属性变化见差异明细。',heads:['数量变化','文本内容','A · 次数','B · 次数'],widths:[16,32,26,26],max:maxOf(texts)},
+ {id:'tips',name:'提示对照',rows:tips,desc:'在同一图层内按 messageTip ID 对照提示文字。',heads:['状态','提示 ID','A · 提示文字','B · 提示文字'],widths:[14,32,27,27]},
+ {id:'icons',name:'图元统计',rows:icons,desc:'分层统计各 data-icon 模板的实例数。位置、状态等变化见差异明细。',heads:['数量变化','图元类型','A · 实例','B · 实例'],widths:[16,32,26,26],max:maxOf(icons)},
+ {id:'texts',name:'文本统计',rows:texts,desc:'分层统计各文本内容的出现次数。位置或属性变化见差异明细。',heads:['数量变化','文本内容','A · 次数','B · 次数'],widths:[16,32,26,26],max:maxOf(texts)},
  {id:'changes',name:'差异明细',rows:diff.changes,desc:'展开记录查看匹配依据与字段变化。缺少稳定标识时，自动匹配仅供核对。',heads:['状态','类别','对比对象及字段','节点 A → B'],widths:[12,12,56,20]},
  {id:'checks',name:'基础检查',rows:checks,desc:'可疑配置与解析限制按图列出，请结合原始 SVG 复核。',heads:['图','级别','检查项','说明及位置'],widths:[9,14,25,52]}
 ].filter(v=>v.id!=='tips'||v.rows.length);
+// Keep the chosen layer even when that layer has no rows on the next tab.
+const layerOptions=new Map();
+for(const v of views)for(const r of v.rows){
+ if(v.id!=='checks')layerOptions.set(JSON.stringify(r.layer_key||''),r.layer_label||'未分层 / 整图');
+}
+$('layer').append(new Option('全部图层',''));
+for(const [id,title] of layerOptions)$('layer').add(new Option(title,id));
 function statusCell(tr,kind){
  const td=tr.insertCell();td.append(node('span',names.get(kind)||kind,'strip '+kind));
 }
@@ -206,6 +233,7 @@ function renderChange(tr,r){
  statusCell(tr,r.kind);
  tr.insertCell().textContent=labels.get(r.section)||r.section;
  const block=node('details'),title=node('summary',text(r.label));
+ if(r.layer_label)title.append(node('small',r.layer_label,'sub layer'));
  const fields=r.changes||[];
  if(fields.length)title.append(node('small',fields.slice(0,3).map(c=>c.field).join(' · ').slice(0,120)+(fields.length>3?' …':''),'sub mono'));
  block.append(title);
@@ -223,12 +251,14 @@ function renderChange(tr,r){
 }
 function row(tr,r,v){
  if(v.id==='tips'){
-  statusCell(tr,r.kind);tr.insertCell().append(node('span',r.key,'key'));
+  statusCell(tr,r.kind);const td=tr.insertCell();td.append(node('span',r.key,'key'));
+  if(r.layer_label)td.append(node('small',r.layer_label,'sub layer'));
   renderTip(tr.insertCell(),r.left);renderTip(tr.insertCell(),r.right);
  }else if(v.id==='icons'||v.id==='texts'){
   const delta=r.right-r.left,tag=delta>0?'added':delta<0?'removed':'same';
   tr.insertCell().append(node('span',delta>0?'+'+delta:delta===0?'持平':String(delta),'strip '+tag));
-  tr.insertCell().append(node('span',r.key||'（空文本）',v.id==='icons'?'key':''));
+  const td=tr.insertCell();td.append(node('span',r.key||'（空文本）',v.id==='icons'?'key':''));
+  if(r.layer_label)td.append(node('small',r.layer_label,'sub layer'));
   renderCount(tr.insertCell(),r.left,r.p,v.max);renderCount(tr.insertCell(),r.right,r.q,v.max);
  }else if(v.id==='changes')renderChange(tr,r);
  else{
@@ -240,7 +270,8 @@ function row(tr,r,v){
 let page=0,current=views[0];const size=30;
 function show(){
  const v=current,q=$('q').value.trim().toLowerCase(),filter=$('filter').value,sect=$('section').value;
- const rows=v.rows.filter(r=>(!filter||r.kind===filter)&&(!sect||r.section===sect)&&(!q||JSON.stringify(r).toLowerCase().includes(q)));
+ const layer=$('layer').hidden?'':$('layer').value;
+ const rows=v.rows.filter(r=>(!layer||JSON.stringify(r.layer_key||'')===layer)&&(!filter||r.kind===filter)&&(!sect||r.section===sect)&&(!q||JSON.stringify(r).toLowerCase().includes(q)));
  const total=rows.length,base=page*size;
  const table=node('table'),head=table.createTHead().insertRow(),body=table.createTBody();
  v.heads.forEach((h,i)=>{const cell=node('th',h);cell.style.width=v.widths[i]+'%';head.append(cell)});
@@ -251,6 +282,7 @@ function show(){
 }
 function selectView(v){
  current=v;page=0;$('q').value='';$('help').textContent=v.desc;
+ $('layer').hidden=layerOptions.size<2||v.id==='checks';
  for(const el of $('tabs').children){const active=el.dataset.id===v.id;el.classList.toggle('on',active);el.setAttribute('aria-pressed',String(active))}
  for(const [id,key,prompt] of [['filter','kind','全部状态'],['section','section','全部类别']]){
   const option=$(id);option.textContent='';option.append(new Option(prompt,''));
@@ -263,7 +295,7 @@ function selectView(v){
 for(const v of views){
  const btn=node('button',v.name);btn.dataset.id=v.id;btn.append(node('span',v.rows.length));btn.onclick=()=>selectView(v);$('tabs').append(btn);
 }
-for(const id of ['q','section','filter'])$(id).oninput=()=>{page=0;show()};
+for(const id of ['q','section','filter','layer'])$(id).oninput=()=>{page=0;show()};
 $('prev').onclick=()=>{page--;show()};$('next').onclick=()=>{page++;show()};
 $('download').onclick=()=>{
  const file=new Blob([JSON.stringify(diff,null,2)],{type:'application/json'});

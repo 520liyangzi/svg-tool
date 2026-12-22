@@ -4,7 +4,7 @@ const slots={A:null,B:null};
 let active='A', template=null, liveHTML='', comparison=null, zoom=1;
 let category='events', offset=0, templateVersion=0, loadVersion=0;
 const pageSize=20;
-const categories={events:'事件',icons:'图元',texts:'文本',links:'连线',shapes:'图形',groups:'分组',checks:'检查'};
+const categories={events:'事件',icons:'图元',texts:'文本',links:'连线',shapes:'图形',group_tree:'分组',checks:'检查'};
 const current=()=>slots[active];
 const selected=s=>s.entries[s.index];
 const requestImage=s=>({svg:selected(s).svg,name:selected(s).name});
@@ -40,7 +40,7 @@ async function getExample(name){
 }
 function makeSlot(input,source,names=[]){
   const s=Topo.readBody(input);
-  s.source=source;s.index=0;s.result=null;
+  s.source=source;s.index=0;s.result=null;resetGroups(s);
   s.entries.forEach((e,i)=>e.name=names[i]||('group-'+(e.group+1)+'-image-'+(e.num+1)+'.svg'));
   return s;
 }
@@ -71,22 +71,23 @@ function updateUI(){
   $('saveJSON').disabled=$('saveReport').disabled=true;
   $('search').value='';category='events';offset=0;
   changeZoom(1);
-  if(s&&s.result) showStatic(s.result);
+  if(s&&s.result) showStatic(visibleResult(s));else drawGroups(null);
 }
 function showStatic(result){
+  drawGroups(current());
   $('photo').src=result.preview;$('photo').hidden=false;
   $('noSVG').hidden=true;$('noData').hidden=true;
   $('details').hidden=false;$('saveJSON').disabled=$('saveReport').disabled=false;
   const m=result.data.summary;
   $('stats').textContent=m.icon_count+' 个图元　·　'+m.event_count+' 条事件　·　'+m.text_count+' 个文本节点';
-  category=m.event_count?'events':m.icon_count?'icons':m.text_count?'texts':'groups';
+  category=m.event_count?'events':m.icon_count?'icons':m.text_count?'texts':'group_tree';
   showRecords();
 }
 async function inspect(s){
   const index=s.index;
   try{
     const result=await api('inspect',requestImage(s));
-    if(s.index!==index)return;
+    if(s.index!==index||s.result)return;
     s.result=result;
     if(s===current()) showStatic(result);
   }catch(e){
@@ -101,12 +102,15 @@ function showSlot(){
   if(s&&!s.result)inspect(s);
 }
 function activate(key){
+  if(current())current().groupVersion++;
   active=key;status();showSlot();
 }
 $('slotA').onclick=()=>activate('A');
 $('slotB').onclick=()=>activate('B');
 $('picker').onchange=()=>{
-  const s=current();s.index=Number($('picker').value);s.result=null;
+  const s=current(),resync=s.scope&&s.syncGroup;
+  s.index=Number($('picker').value);s.result=null;resetGroups(s);
+  if(resync)renderHTML();
   status();updateUI();inspect(s); // Preserve the template's own navigation and state.
 };
 $('clear').onclick=()=>{loadVersion++;slots[active]=null;activate(active);};
@@ -130,7 +134,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&panel)expand(panel);
 });
 function showRecords(){
-  const data=current()&&current().result&&current().result.data;
+  const result=visibleResult(current()),data=result&&result.data;
   if(!data)return;
   $('tabs').textContent='';
   Object.keys(categories).forEach(key=>{
@@ -143,13 +147,22 @@ function showRecords(){
   const list=$('records');list.textContent='';
   for(const r of items.slice(offset,offset+pageSize)){
     const detail=document.createElement('details'),head=document.createElement('summary');
-    const title=r.type||r.code||(category==='icons'?r.icon:r.tag)||'';
-    const desc=category==='checks'?r.message:category==='texts'?r.text:
+    const title=r.type||r.code||(category==='group_tree'&&r.label)||(category==='icons'?r.icon:r.tag)||'';
+    const desc=category==='group_tree'?('第 '+r.depth+' 层 · '+r.stats.icons+' 图元 · '+r.stats.events+' 事件 · '+r.path):
+      category==='checks'?r.message:category==='texts'?r.text:
       category==='events'?[r.key,r.label!==r.key?r.label:null,(r.icons||[]).slice(0,6).join(', ')].filter(Boolean).join(' · '):
       [r.state,r.original_id,r.bbox&&r.bbox.join(', '),r.start&&r.start+' → '+r.end,r.path].filter(Boolean).join(' · ');
-    head.append(text('code',r.uid||r.level),text('strong',title),text('small',desc.slice(0,240)));
+    head.append(text('code',r.uid||r.level),text('strong',title),text('small',[r.layer_label,r.group_uid,desc].filter(Boolean).join(' · ').slice(0,240)));
     detail.append(head);
-    detail.ontoggle=()=>{if(detail.open&&detail.children.length===1)detail.append(text('pre',pretty(r)))};
+    detail.ontoggle=()=>{
+      if(!detail.open||detail.children.length!==1)return;
+      const uid=category==='group_tree'?r.uid:r.group_uid;
+      if(uid){
+        const focus=text('button','只看分组 '+uid);focus.className='plain';
+        focus.onclick=()=>chooseGroup(uid);detail.append(focus);
+      }
+      detail.append(text('pre',pretty(r)));
+    };
     list.append(detail);
   }
   $('range').textContent=items.length?(offset+1)+'–'+Math.min(items.length,offset+pageSize)+' / '+items.length+' 条':'没有匹配记录';
@@ -166,13 +179,13 @@ function renderHTML(){
   $('tplBtn').textContent=template?'更换模板':'上传模板';
   $('unsetTpl').hidden=!template;
   $('downloadLive').disabled=$('refresh').disabled=true;
-  setTitle('templateInfo',template?template.name:'仅加载可信、资源已内嵌的模板');
+  setTitle('templateInfo',template?template.name+(s&&s.scope&&s.syncGroup?' · '+s.scope.data.summary.scope.uid:''):'仅加载可信、资源已内嵌的模板');
   $('tplPrompt').textContent=template?'模板已就绪':'拖入前台 HTML 模板';
   $('tplDesc').textContent=template?'导入 SVG 或 JSON 后可交互预览':'用完整 JSON 替换 '+Topo.TOKEN;
   $('chooseTemplate').textContent=template?'导入数据':'选择 HTML';
   if(!s||!template)return;
   try{
-    liveHTML=Topo.interpolate(template.html,s.body,$('mode').value==='literal');
+    liveHTML=Topo.interpolate(template.html,templateBody(s),$('mode').value==='literal');
     const policy='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\' blob: data:; style-src \'unsafe-inline\' data:; img-src data: blob:; font-src data: blob:; worker-src blob:; media-src data: blob:; base-uri \'none\'; form-action \'none\'">';
     const doc=liveHTML.match(/^\s*<!doctype[^>]*>/i);
     $('noHTML').hidden=true;frame.hidden=false;
@@ -328,10 +341,10 @@ $('demo').onclick=async()=>{
 };
 $('downloadLive').onclick=()=>download('topology-'+active+'.html',liveHTML,'text/html');
 $('downloadSVG').onclick=()=>download(selected(current()).name,selected(current()).svg,'image/svg+xml');
-$('saveJSON').onclick=()=>download('analysis-'+active+'.json',pretty(current().result.data));
+$('saveJSON').onclick=saveAnalysis;
 $('saveReport').onclick=async()=>{
-  const key=active;
-  try{download('analysis-'+key+'.html',await api('single',requestImage(current())),'text/html')}
+  const s=current();
+  try{download(analysisName(s)+'.html',await api('single',groupRequest(s)),'text/html')}
   catch(e){status(errString(e))}
 };
 $('compare').onclick=async()=>{
@@ -349,4 +362,4 @@ $('compare').onclick=async()=>{
 $('getDiff').onclick=()=>download('diff.json',pretty(comparison.diff));
 $('getReport').onclick=()=>download('diff.html',comparison.html,'text/html');
 $('compareDialog').addEventListener('close',()=>{$('diffView').removeAttribute('srcdoc');comparison=null});
-showSlot();defaultTemplate();
+initGroups();showSlot();defaultTemplate();
