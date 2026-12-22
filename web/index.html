@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/app.css">
 <script defer src="/template.js"></script>
 <script defer src="/groups.js"></script>
+<script defer src="/history.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
@@ -18,6 +19,7 @@
   <symbol id="ico-next" viewBox="0 0 24 24"><path d="M4 8h16l-4-4M20 16H4l4 4"/></symbol>
   <symbol id="ico-reset" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8 8 0 1 1 2 7"/></symbol>
   <symbol id="ico-img" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M3 18l5-5 4 4 5-6 4 5"/></symbol>
+  <symbol id="ico-history" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1.6 7M3 4v6h6M12 7v5l3 2"/></symbol>
   <symbol id="ico-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16"/></symbol>
 </svg>
 <header class="top"><div class="wrap row">
@@ -31,12 +33,18 @@
       <button id="slotA" aria-pressed="true">图 A</button><button id="slotB" aria-pressed="false">图 B</button>
     </div>
     <button id="importBtn" class="primary"><svg><use href="#ico-up"/></svg>导入文件</button>
-    <button id="jsonBtn"><svg><use href="#ico-code"/></svg><span>粘贴 JSON</span></button>
+    <button id="jsonBtn"><svg><use href="#ico-code"/></svg><span>手动输入 JSON</span></button>
+    <button id="historyBtn"><svg><use href="#ico-history"/></svg>历史记录<span id="historyTotal" hidden></span></button>
     <button id="metaBtn" hidden>填写字段</button>
-    <span id="source" class="ellipsis quiet">支持 SVG、ZIP 和 JSON</span>
-    <button id="clear" class="plain quiet" hidden>清空当前图</button>
     <button id="compare" class="push" title="对比选定的完整 SVG，不受当前分组筛选影响"><svg><use href="#ico-next"/></svg>对比 A / B</button>
   </div>
+  <div id="fileBar" class="row">
+    <span id="source" class="ellipsis quiet">支持 SVG、ZIP 和 JSON</span>
+    <time id="recordTime" hidden></time>
+    <button id="clear" class="plain quiet" title="仅清空当前图，保留历史记录" hidden>清空当前图</button>
+    <small id="persistStatus" role="status" class="push" data-state="loading">正在恢复本机记录…</small>
+  </div>
+  <div id="storageError" role="alert" class="warning" hidden></div>
   <div id="status" role="alert" hidden></div>
   <section id="groupBar" class="panel" hidden aria-label="SVG 分组">
     <div class="row groupNav">
@@ -65,7 +73,7 @@
       <div class="viewport" id="dropSVG">
         <div class="empty" id="noSVG">
           <svg class="draw" viewBox="0 0 148 86" aria-hidden="true"><g fill="none" stroke="#8faada" stroke-width="2"><path d="M32 43h23C69 43 60 19 75 19h39M55 43C69 43 60 67 75 67h39"/><rect x="9" y="26" rx="8" width="34" height="34" fill="#fff"/><rect x="104" y="6" rx="7" width="28" height="26" fill="#fff"/><rect x="104" y="54" width="28" height="26" rx="7" fill="#fff"/></g><circle cx="26" cy="43" r="7" fill="#3674eb"/><circle cx="118" cy="19" r="5" fill="#12ad98"/><circle cx="118" cy="67" r="5" fill="#3674eb"/></svg>
-          <h3>拖入 SVG 或数据文件</h3><p>也可以粘贴 List&lt;TopoData&gt; JSON</p>
+          <h3>拖入 SVG 或数据文件</h3><p>也可以手动输入或粘贴 JSON</p>
           <button id="uploadA">选择文件</button>
         </div>
         <img id="photo" alt="当前 SVG 静态预览" hidden>
@@ -87,7 +95,7 @@
       <div class="viewport" id="dropHTML">
         <div class="empty" id="noHTML">
           <svg class="draw" viewBox="0 0 148 86" aria-hidden="true"><rect x="30" y="8" width="81" height="64" rx="8" fill="#fff" stroke="#8cabc8" stroke-width="2"/><path d="M30 24h81" stroke="#9fb4cc" stroke-width="2"/><circle cx="39" cy="16" r="2" fill="#2c77ec"/><circle cx="47" cy="16" r="2" fill="#17b092"/><g fill="none" stroke="#2a72e2" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"><path d="m59 40-8 8 8 8m23-16 8 8-8 8M74 36l-7 24"/></g><path d="m99 57 24 10-10 3-4 10z" fill="#16b09d" stroke="#fff" stroke-width="2"/></svg>
-          <h3 id="tplPrompt">拖入前台 HTML 模板</h3><p id="tplDesc">用完整 JSON 替换 <code>${topoData}</code></p>
+          <h3 id="tplPrompt">拖入前台 HTML 模板</h3><p id="tplDesc">上传一次后在本机自动保留</p>
           <button id="chooseTemplate">选择 HTML</button>
         </div>
         <iframe id="live" title="交互模板预览" sandbox="allow-scripts allow-modals" referrerpolicy="no-referrer" hidden></iframe>
@@ -117,6 +125,20 @@
 </main>
 <input type="file" id="file" accept=".svg,.zip,.json" multiple hidden>
 <input type="file" id="template" accept=".html,.htm" hidden>
+<dialog id="historyDialog" aria-labelledby="historyTitle">
+  <div class="row heading"><h2 id="historyTitle"><svg><use href="#ico-history"/></svg>历史记录</h2>
+    <button class="close square push" aria-label="关闭">×</button>
+  </div>
+  <div class="row historyTools">
+    <input id="historySearch" type="search" placeholder="搜索文件名或记录名称" aria-label="搜索文件名或记录名称">
+    <small>按本机时间倒序 · 使用当前 HTML 模板</small>
+  </div>
+  <div id="historyError" class="warning" role="alert" hidden></div>
+  <div id="historyList"></div>
+  <div class="row bottom"><small id="historyRange"></small>
+    <button class="push" id="historyPrev">上一页</button><button id="historyNext">下一页</button>
+  </div>
+</dialog>
 <dialog id="groupDialog" aria-labelledby="groupHeading">
   <div class="row heading"><h2 id="groupHeading">分组树</h2><small id="treeCount"></small><button class="close square push" aria-label="关闭">×</button></div>
   <div class="row tools">
@@ -148,13 +170,14 @@
   <div class="row bottom"><button class="close push">取消</button><button class="primary" id="saveMeta">应用并预览</button></div>
 </dialog>
 <dialog id="editor">
-  <div class="row heading"><h2 id="jsonTitle">拓扑数据</h2><button class="plain push" id="fill">填入示例</button><button class="close square" aria-label="关闭">×</button></div>
-  <p>粘贴完整的 <code>List&lt;TopoData&gt;</code>。每个 <code>data[].image</code> 填写 SVG 原文，其他字段可省略。</p>
+  <div class="row heading"><h2 id="jsonTitle">拓扑数据</h2><button class="plain push" id="manualBtn" title="清空输入框，保留原记录">新建空白</button><button class="plain" id="fill">填入示例</button><button class="close square" aria-label="关闭">×</button></div>
+  <p>手动输入或粘贴 <code>List&lt;TopoData&gt;</code> 数组，每个 <code>data[].image</code> 填写 SVG 原文。应用后会新增历史记录。</p>
+  <label class="titleField" for="recordName">记录名称<input id="recordName" type="text" maxlength="200" placeholder="选填，例如 OTDR 检测中 · 修复前"></label>
   <textarea id="bodyInput" spellcheck="false" aria-label="拓扑 JSON" placeholder='[{"data":[{"image":"<svg ...>...</svg>"}]}]'></textarea>
   <p id="editorMsg" class="warning" role="alert" hidden></p>
   <div class="row bottom">
     <button id="format">格式化</button><button id="downloadBody">下载数据 JSON</button>
-    <button class="close push">取消</button><button class="primary" id="apply">应用并预览</button>
+    <button class="close push">取消</button><button class="primary" id="apply" title="Ctrl + Enter">保存并预览</button>
   </div>
 </dialog>
 <dialog id="instructions">
@@ -162,6 +185,10 @@
   <div class="how">
     <h3>导入拓扑数据</h3>
     <p>选择或拖入一个 SVG、单图 ZIP、一份 JSON，或直接粘贴数组。一次导入多个 SVG 时，会放在同一组的 data 数组里。切换左侧图片只改变静态预览和解析目标。</p>
+    <h3>本机历史与恢复</h3>
+    <p>导入 SVG、ZIP、JSON 或保存手动输入的 JSON 后，工具会记录名称和时间。修改选填字段也会新增记录。“历史记录”中可以搜索、重新打开到 A 或 B、下载 JSON 或删除单条记录。“清空当前图”会保留历史。</p>
+    <p>刷新或重启自动恢复上次的 A、B 数据、当前图片、上传的 HTML 和替换方式。上传模板优先于目录模板，更换时只保留最新一份。示例仅临时预览。只有点击“保存并预览”才会保存输入框内的内容。</p>
+    <p>记录和模板以明文保存在本机用户目录的 <code>.svg-tool/history.sqlite3</code>，实际位置见启动窗口。不要共享数据库，使用公用电脑时请注意清理。</p>
     <h3>浏览 SVG 分组</h3>
     <p>点击顶层组名可单看一层。“分组树”按实际嵌套展开，可搜索 class、ID、编号或路径。点击任意一行后，左侧预览、结构解析和单图报告都限定到该组。点击“全图”恢复。原图下载始终保留完整文件。</p>
     <p>“本组 JSON”保留原文件编号和路径。“下载本组 SVG”带画布、祖先变换和共享定义。若组默认隐藏，可勾选“显示隐藏组”，仅影响预览和导出的独立图。“查看 g 源码”显示重新序列化的原组 XML。</p>
@@ -171,7 +198,7 @@
     <p>只在本机解析。模板中的脚本会在隔离的框架中运行，请使用来源可信的模板。依赖外部资源、浏览器存储或父窗口的模板可能无法正常工作。下载的交互 HTML 包含原始数据和模板代码。</p>
     <h3>对比两张图</h3>
     <p>在图 A、图 B 各导入一份数据，分别选好要对比的 SVG，再点击“对比 A / B”。对比范围为两张 SVG 的结构和事件配置。</p>
-    <p>刷新页面会清空数据和模板。使用期间请保留启动窗口。按 Esc 退出放大或关闭对话框。</p>
+    <p>使用期间请保留启动窗口，待本机保存完成后再关闭页面。按 Esc 退出放大或关闭对话框。</p>
   </div>
 </dialog>
 <dialog id="compareDialog">

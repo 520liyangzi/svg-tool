@@ -175,3 +175,53 @@ dialog .close{font-size:22px;line-height:1;padding:4px 10px}
   #groupDialog .bottom small{font-size:12px}
 }
 @media(max-width:390px){.brand{display:none}.top h1{font-size:15px}}
+
+/* Last opened record and the local history browser. */
+.ctrl{padding-bottom:8px}
+#fileBar{flex-wrap:wrap;gap:6px 12px;padding:0 2px 12px;min-height:42px}
+#fileBar #source{flex:0 1 auto;max-width:50%;margin:0}
+#fileBar #clear{font-size:12px;padding:4px 6px}
+#recordTime,.historyTime{color:var(--quiet);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#persistStatus{display:inline-flex;align-items:center;gap:6px;font-size:12px}
+#persistStatus:before{content:'';width:6px;height:6px;border-radius:50%;background:#8b9eb8}
+#persistStatus[data-state=saved]:before{background:#16a184}
+#persistStatus[data-state=error]{color:#ad4417}
+#persistStatus[data-state=error]:before{background:#c95b24}
+#historyTotal{padding:0 6px;font-size:12px;border-radius:5px;color:#2154a8;background:#ebf2ff}
+#historyDialog{width:min(850px,95vw)}
+.historyTools{padding:14px 18px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.historyTools input{flex:1 1 190px}
+#historyError{margin:6px 14px}
+#historyList{min-height:140px;max-height:55vh;overflow:auto}
+#historyList p{padding:48px 16px;text-align:center;color:var(--quiet)}
+.historyRow{padding:14px 18px;gap:16px;display:flex;align-items:center}
+.historyRow+.historyRow{border-top:1px solid #e7edf6}
+.historyRow:hover{background:#f8faff}
+.historySummary{min-width:0;flex:1}
+.historySummary strong{font-weight:600;display:block}
+.historySummary .row{margin-top:4px;font-size:12px;gap:6px 11px;color:var(--quiet);flex-wrap:wrap}
+.historySummary .kind{color:#2655a0}
+.historyActions{gap:6px;flex-wrap:wrap}
+.historyActions button{padding:6px 10px;font-size:13px}
+.historyActions [data-open]{color:#2159b0;border-color:#c7d8f2}
+.historyActions [data-delete]{color:#ad4237}
+.historyActions [data-delete]:hover:not(:disabled){color:#a72a20;background:#ffece9}
+.titleField{margin:0 18px;display:flex;align-items:center;gap:10px;color:var(--quiet);font-size:13px}
+.titleField input{flex:1}
+#editor textarea{height:41vh}
+@media(max-width:700px){
+  .historyRow{align-items:stretch;flex-direction:column;gap:10px;padding:12px}
+  .historyTools{padding:10px 12px}
+  .historyActions [data-delete]{margin-left:auto}
+  #fileBar{gap:4px 9px}
+  #fileBar #source{max-width:100%}
+  #historyDialog .bottom{gap:6px;padding:10px}
+  #historyDialog .bottom button{padding:6px 10px}
+  #editor .heading{flex-wrap:wrap}
+  #editor .heading h2{font-size:14px}
+  #editor .bottom .push{margin-left:0!important}
+  #editor .bottom #apply{margin-left:auto}
+  #editor p,.titleField{margin:10px}
+  #editor textarea{margin:10px;width:calc(100% - 20px)}
+}
+#historyDialog[aria-busy=true] .historyActions{pointer-events:none;opacity:.6}

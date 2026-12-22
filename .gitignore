@@ -11,3 +11,5 @@ local/
 *.local.html
 *.local.json
 templates/topology.html
+.svg-tool/
+history.sqlite3*

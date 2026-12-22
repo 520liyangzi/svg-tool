@@ -2,10 +2,13 @@
 import http.client
 import io
 import json
+from pathlib import Path
+import tempfile
 import threading
 import unittest
 from zipfile import ZipFile
 
+from local_store import LocalStore
 from webserver import (Handler, HOST, HTML, JSON, ThreadingHTTPServer,
                        process)
 
@@ -100,6 +103,35 @@ class HttpTests(unittest.TestCase):
         status, raw = self.request("/api/zip",pack(["示例.svg"]),{"Content-Type":"application/octet-stream"})
         self.assertEqual(status,200)
         self.assertEqual(json.loads(raw),OBJECT)
+
+    def test_history_endpoints_and_origin(self):
+        headers = {"Content-Type": JSON, "Origin": f"http://{HOST}:{self.server.server_port}"}
+        state = sample({"action": "state"})
+        self.assertEqual(self.request("/api/history", state, headers)[0], 503)
+        self.assertEqual(self.request("/history.js")[0], 200)
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp)/"history.sqlite3"
+            self.server.store = LocalStore(db)
+            try:
+                record = sample(dict(action="save", source="手动记录", kind="manual", slot="A",
+                                     body=[{"data":[{"image":SOURCE}]}], names=["local.svg"]))
+                for origin in ("null", "https://example.invalid"):
+                    self.assertEqual(self.request("/api/history", record, dict(headers, Origin=origin))[0], 403)
+                self.assertEqual(self.request("/api/history", record, {"Content-Type":"text/plain"})[0], 415)
+                self.assertEqual(self.request("/api/history")[0], 404)
+                self.assertEqual(self.request("/history.sqlite3")[0], 404)
+                self.assertEqual(self.request("/api/history", sample({"action":"save"}), headers)[0], 400)
+                status, raw = self.request("/api/history", record, headers)
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(raw)["total"], 1)
+                self.server.store = LocalStore(db)
+                saved = json.loads(self.request("/api/history", state, headers)[1])
+                self.assertEqual(saved["slots"]["A"]["id"], json.loads(raw)["id"])
+                metadata = self.request("/api/history", sample({"action":"list"}), headers)[1]
+                self.assertNotIn(b"data-info", metadata)
+                self.assertIn("手动记录", metadata.decode())
+            finally:
+                del self.server.store
 
     def test_bad_request(self):
         content_type = {"Content-Type": JSON}

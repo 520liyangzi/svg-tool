@@ -1,7 +1,8 @@
-"""Run the local SVG workbench. No uploads are persisted or forwarded."""
+"""Local workbench. Only explicit history requests access the user's SQLite store."""
 import argparse
 import io
 import json
+import sqlite3
 import sys
 import threading
 import webbrowser
@@ -17,6 +18,7 @@ from compare import compare
 from group_index import resolve_group, scope_data
 from group_svg import extract_group
 from inspector import Inspector
+from local_store import LocalStore
 from reader import LIMIT, Source, parse_xml, preview, read_zip
 from single import render_single
 from svg_tool import dumps, html_compare
@@ -30,6 +32,7 @@ STATIC = {"/": (WEB/"index.html", HTML)}
 for filename, media in (("index.html", HTML), ("app.css", "text/css; charset=utf-8"),
                         ("app.js", "text/javascript; charset=utf-8"),
                         ("groups.js", "text/javascript; charset=utf-8"),
+                        ("history.js", "text/javascript; charset=utf-8"),
                         ("template.js", "text/javascript; charset=utf-8")):
     STATIC["/"+filename] = STATIC["/web/"+filename] = (WEB/filename, media)
 for filename in ("before.svg", "after.svg", "layers.svg", "interactive.html"):
@@ -37,6 +40,7 @@ for filename in ("before.svg", "after.svg", "layers.svg", "interactive.html"):
                                      HTML if filename.endswith(".html") else "image/svg+xml")
 # Account for JSON string escaping and compare requests containing two images.
 CAPS = {"/api/zip": LIMIT+2*1024**2, "/api/inspect": 2*LIMIT+65536,
+        "/api/history": 4*LIMIT+65536,
         "/api/group": 2*LIMIT+65536, "/api/single": 2*LIMIT+65536, "/api/compare": 4*LIMIT+65536}
 ZIP_TYPES = {"application/octet-stream", "application/zip", "application/x-zip-compressed",
              "application/x-zip", "multipart/x-zip"}
@@ -91,7 +95,7 @@ def process(path, raw):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "SVG-Tool/1.2"
+    server_version = "SVG-Tool/1.3"
     timeout = 60
 
     def log_message(self, *args):
@@ -167,15 +171,26 @@ class Handler(BaseHTTPRequestHandler):
             return self.error_json(400,"请求大小无效")
         length = int(lengths[0])
         if length > CAPS[path]:
+            if path == "/api/history":
+                return self.error_json(413, "本次保存请求超过 128 MiB，请拆分导入")
             return self.error_json(413, "输入过大，单张 SVG 上限为 32 MiB，ZIP 上限为 34 MiB")
         try:
             raw = self.rfile.read(length)
             if len(raw) != length:
                 return self.error_json(400,"上传不完整，请重试")
-            content_type, value = process(path, raw)
+            if path == "/api/history":
+                store = getattr(self.server, "store", None)
+                if store is None:
+                    return self.error_json(503, "本机记录库不可用，请检查启动窗口和数据目录权限")
+                payload = json.loads(raw.decode("utf-8-sig"))
+                content_type, value = JSON, dumps(store.handle(payload))
+            else:
+                content_type, value = process(path, raw)
             self.send_bytes(200, content_type, value.encode("utf-8"))
         except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError,TimeoutError):
             pass
+        except (OSError, sqlite3.Error):
+            self.error_json(503, "本机读写失败，请检查数据目录权限和剩余磁盘空间")
         except (BadZipFile, zlib.error, EOFError, NotImplementedError):
             self.error_json(400,"无法读取 ZIP，请确认压缩包完整且压缩格式受支持")
         except UnicodeError:
@@ -192,6 +207,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="在本机启动 SVG 拓扑图工具")
     parser.add_argument("--no-open", action="store_true", help="仅启动服务，不自动打开浏览器")
     parser.add_argument("--port", type=int, default=0, help="监听端口，默认由系统自动分配")
+    parser.add_argument("--data-dir", type=Path, help="指定本机历史记录和模板目录，默认 ~/.svg-tool")
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("端口须在 0 到 65535 之间")
@@ -202,6 +218,13 @@ def main(argv=None):
     except OSError as exc:
         parser.error(f"无法在本机启动服务，请检查端口或重新自动分配端口（{exc}）")
     with httpd:
+        try:
+            directory = args.data_dir.expanduser() if args.data_dir else Path.home()/".svg-tool"
+            database = directory.resolve()/"history.sqlite3"
+            httpd.store = LocalStore(database)
+            print(f"本机模板和历史记录保存在 {database}", flush=True)
+        except (OSError, sqlite3.Error, RuntimeError) as exc:
+            print(f"本机记录库不可用，本次会话无法保存更改。请检查 --data-dir。{exc}", file=sys.stderr)
         url = f"http://{HOST}:{httpd.server_port}/"
         print(f"SVG 拓扑图工具已启动\n{url}\n请保留此窗口。按 Ctrl+C 停止本地服务。", flush=True)
         if not args.no_open:

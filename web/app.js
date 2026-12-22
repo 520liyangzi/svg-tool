@@ -29,7 +29,7 @@ function download(name,content,mime='application/json'){
 const pretty=obj=>JSON.stringify(obj,null,2);
 async function api(name,data,isZip=false){
   const type=isZip?'application/octet-stream':'application/json';
-  const r=await fetch('/api/'+name,{method:'POST',headers:{'Content-Type':type},body:isZip?data:JSON.stringify(data)});
+  const r=await fetch('/api/'+name,{method:'POST',headers:{'Content-Type':type},body:isZip||typeof data==='string'?data:JSON.stringify(data)});
   if (!r.ok) throw Error((await r.json()).error||'解析失败');
   return name==='single'?r.text():r.json();
 }
@@ -55,7 +55,8 @@ function updateUI(){
   }
   setTitle('source',s?s.source+' · '+s.entries.length+' 张图':'支持 SVG、ZIP 和 JSON');
   $('clear').hidden=$('metaBtn').hidden=!s;
-  $('jsonBtn').querySelector('span').textContent=s?'编辑 JSON':'粘贴 JSON';
+  $('jsonBtn').querySelector('span').textContent=s?'输入 / 编辑 JSON':'手动输入 JSON';
+  localRecords.refreshLabel();
   $('picker').textContent='';
   if(s) s.entries.forEach((e,i)=>$('picker').add(new Option(label(e,i),String(i))));
   $('picker').hidden=!s||s.entries.length<2;
@@ -101,19 +102,24 @@ function showSlot(){
   const s=current();updateUI();renderHTML();
   if(s&&!s.result)inspect(s);
 }
-function activate(key){
+function activate(key,remember=true){
   if(current())current().groupVersion++;
   active=key;status();showSlot();
+  if(remember)localRecords.write({action:'activate',slot:key});
 }
 $('slotA').onclick=()=>activate('A');
 $('slotB').onclick=()=>activate('B');
 $('picker').onchange=()=>{
   const s=current(),resync=s.scope&&s.syncGroup;
   s.index=Number($('picker').value);s.result=null;resetGroups(s);
+  localRecords.rememberImage(active,s);
   if(resync)renderHTML();
   status();updateUI();inspect(s); // Preserve the template's own navigation and state.
 };
-$('clear').onclick=()=>{loadVersion++;slots[active]=null;activate(active);};
+$('clear').onclick=()=>{
+  loadVersion++;slots[active]=null;activate(active,false);
+  localRecords.write({action:'assign',slot:active,id:null});
+};
 function changeZoom(factor){
   zoom=Math.max(1,Math.min(6,factor));
   $('photo').style.width=$('photo').style.height=zoom*100+'%';
@@ -179,9 +185,10 @@ function renderHTML(){
   $('tplBtn').textContent=template?'更换模板':'上传模板';
   $('unsetTpl').hidden=!template;
   $('downloadLive').disabled=$('refresh').disabled=true;
-  setTitle('templateInfo',template?template.name+(s&&s.scope&&s.syncGroup?' · '+s.scope.data.summary.scope.uid:''):'仅加载可信、资源已内嵌的模板');
+  setTitle('templateInfo',template?template.name+(s&&s.scope&&s.syncGroup?' · '+s.scope.data.summary.scope.uid:'')+
+    (template.createdAt?' · '+localRecords.dateLabel(template.createdAt):''):'仅加载可信、资源已内嵌的模板');
   $('tplPrompt').textContent=template?'模板已就绪':'拖入前台 HTML 模板';
-  $('tplDesc').textContent=template?'导入 SVG 或 JSON 后可交互预览':'用完整 JSON 替换 '+Topo.TOKEN;
+  $('tplDesc').textContent=template?'导入 SVG 或 JSON 后可交互预览':'上传一次后在本机自动保留';
   $('chooseTemplate').textContent=template?'导入数据':'选择 HTML';
   if(!s||!template)return;
   try{
@@ -193,24 +200,39 @@ function renderHTML(){
     $('downloadLive').disabled=$('refresh').disabled=false;
   }catch(e){status(errString(e))}
 }
-function useTemplate(html,name){
+function useTemplate(html,name,uploaded=false,render=true){
   if(!html.includes(Topo.TOKEN))throw Error('模板缺少 '+Topo.TOKEN+'，原模板已保留。');
-  template={html,name};status();renderHTML();
+  const next=template={html,name,uploaded};status();if(render)renderHTML();
+  if(uploaded)localRecords.write({action:'template',name,html},saved=>{
+    next.createdAt=saved.createdAt;
+    if(template===next)setTitle('templateInfo',next.name+' · '+localRecords.dateLabel(next.createdAt));
+  });
 }
-$('mode').onchange=renderHTML;
+$('mode').onchange=()=>{
+  renderHTML();localRecords.write({action:'mode',mode:$('mode').value});
+};
 $('refresh').onclick=renderHTML;
 $('tplBtn').onclick=()=>$('template').click();
 $('chooseTemplate').onclick=()=>(template?$('file'):$('template')).click();
-$('unsetTpl').onclick=()=>{templateVersion++;template=null;status();renderHTML()};
+$('unsetTpl').onclick=async()=>{
+  const saved=template&&(template.uploaded||template.createdAt);
+  if(saved&&!confirm('移除本机保存的 HTML 模板？如有目录模板，将重新加载。'))return;
+  const v=++templateVersion;
+  if(saved&&!await localRecords.write({action:'template',html:null}))return;
+  if(v!==templateVersion)return;
+  template=null;status();renderHTML();
+  if(saved)await defaultTemplate();
+  localRecords.refreshLabel();
+};
 async function loadTemplate(file){
   const v=++templateVersion;
   try{
     if(!/\.html?$/i.test(file.name)||file.size>fileSize)throw Error('请选择 32 MiB 以内的 HTML 模板。');
-    const html=await file.text();if(v===templateVersion)useTemplate(html,file.name);
+    const html=await file.text();if(v===templateVersion)useTemplate(html,file.name,true);
   }catch(e){status(errString(e))}
 }
 $('template').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)loadTemplate(file)};
-async function defaultTemplate(){
+async function defaultTemplate(render=true){
   const v=templateVersion;
   try {
     const response=await fetch('/api/template');
@@ -218,7 +240,7 @@ async function defaultTemplate(){
     const res=await response.json();
     if(v!==templateVersion)return;
     if(!response.ok)throw Error(res.error);
-    useTemplate(res.html,'templates/topology.html');
+    useTemplate(res.html,'templates/topology.html',false,render);
   }catch(e){status(errString(e))}
 }
 
@@ -250,7 +272,12 @@ async function importFiles(files){
       }
       s=makeSlot(JSON.stringify(Topo.fromImages(svgs)),rest.map(f=>f.name).join('、'),names);
     }
-    if(v===loadVersion){slots[key]=s;status();if(active===key)showSlot();}
+    if(v===loadVersion){
+      slots[key]=s;status();
+      localRecords.save(key,s,json?'json':rest.every(f=>/\.zip$/i.test(f.name))?'zip':'svg');
+      if(active===key)showSlot();
+      if(active===key)localRecords.write({action:'activate',slot:key});
+    }
   }catch(e){status(errString(e))}
 }
 $('file').onchange=e=>{const files=Array.from(e.target.files);e.target.value='';importFiles(files)};
@@ -259,7 +286,10 @@ for(const id of ['dropSVG','dropHTML']){
   const el=$(id);
   el.ondragover=e=>{e.preventDefault();el.classList.add('over')};
   el.ondragleave=()=>el.classList.remove('over');
-  el.ondrop=e=>{e.preventDefault();el.classList.remove('over');importFiles(Array.from(e.dataTransfer.files))};
+  el.ondrop=async e=>{
+    e.preventDefault();el.classList.remove('over');
+    const files=Array.from(e.dataTransfer.files);await ready;importFiles(files);
+  };
 }
 window.addEventListener('dragover',e=>e.preventDefault());
 window.addEventListener('drop',e=>e.preventDefault());
@@ -299,20 +329,30 @@ $('saveMeta').onclick=()=>{
   group.tag=$('tagInput').value;frame.subTag=$('subInput').value;
   group.legend=readItems('legendList');frame.additionalInfo=readItems('infoList');
   for(const item of s.entries)if(item.group===e.group)item.tag=group.tag;
-  e.subTag=frame.subTag;$('meta').close();status();showSlot();
+  e.subTag=frame.subTag;$('meta').close();status();
+  localRecords.save(active,s,'edit');showSlot();
 };
 function editorError(msg=''){$('editorMsg').hidden=!msg;$('editorMsg').textContent=msg}
 $('jsonBtn').onclick=()=>{
-  $('jsonTitle').textContent='图 '+active+' · 拓扑数据 JSON';editorError();
+  $('jsonTitle').textContent='图 '+active+' · 输入 JSON';editorError();
+  $('recordName').value='';
   $('bodyInput').value=current()?pretty(current().body):'';openDialog('editor');$('bodyInput').focus();
 };
-$('editor').addEventListener('close',()=>{$('bodyInput').value=''});
+$('editor').addEventListener('close',()=>{$('bodyInput').value='';$('recordName').value=''});
+$('manualBtn').onclick=()=>{
+  $('bodyInput').value='';$('recordName').value='';editorError();$('bodyInput').focus();
+};
+$('bodyInput').onkeydown=e=>{
+  if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();bodyAction('apply')}
+};
 function bodyAction(action){
   editorError();
   try{
     const input=$('bodyInput').value,s=makeSlot(input,'JSON 数据');
     if(action==='apply'){
-      loadVersion++;slots[active]=s;$('editor').close();activate(active);
+      s.source=$('recordName').value.trim()||[s.entries[0].tag,s.entries[0].subTag].filter(Boolean).join(' / ').slice(0,200)||'手动输入 JSON';
+      loadVersion++;slots[active]=s;$('editor').close();
+      localRecords.save(active,s,'manual');activate(active);
     }else if(action==='format')$('bodyInput').value=pretty(s.body);
     else download('topoData-'+active+'.json',pretty(s.body));
   }catch(e){editorError(errString(e))}
@@ -328,14 +368,16 @@ $('fill').onclick=async()=>{
   } catch(e){editorError(errString(e))}
 };
 $('demo').onclick=async()=>{
-  if((slots.A||slots.B||template)&&!confirm('加载示例会替换图 A、图 B 及当前模板，继续吗？'))return;
+  if((slots.A||slots.B)&&!confirm('临时显示示例图 A 和图 B？刷新可恢复已保存的记录。'))return;
   try{
     const v=++loadVersion,t=++templateVersion;
     const [a,b,html]=await Promise.all(['before.svg','after.svg','interactive.html'].map(getExample));
     if(v!==loadVersion||t!==templateVersion)return;
     slots.A=makeSlot(JSON.stringify(Topo.fromImages([a])),'before.svg',['before.svg']);
     slots.B=makeSlot(JSON.stringify(Topo.fromImages([b])),'after.svg',['after.svg']);
-    template={html,name:'interactive.html · 演示模板'};activate('A');
+    slots.A.demo=slots.B.demo=true;
+    if(!template)template={html,name:'interactive.html · 演示模板'};
+    activate('A',false);
     status('点击右侧 P1 查看提示。切换到图 B 或对比 A / B，查看一处提示文字变化。',true);
   }catch(e){status(errString(e))}
 };
@@ -362,4 +404,5 @@ $('compare').onclick=async()=>{
 $('getDiff').onclick=()=>download('diff.json',pretty(comparison.diff));
 $('getReport').onclick=()=>download('diff.html',comparison.html,'text/html');
 $('compareDialog').addEventListener('close',()=>{$('diffView').removeAttribute('srcdoc');comparison=null});
-initGroups();showSlot();defaultTemplate();
+initGroups();
+const ready=localRecords.init();

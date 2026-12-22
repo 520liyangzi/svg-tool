@@ -173,13 +173,15 @@ function initGroups(){
     catch(_){$('copyXml').textContent='已选中，请手动复制'}
   };
   $('layerDemo').onclick=async()=>{
-    if((current()||template)&&!confirm('加载分层示例会替换当前图和模板，继续吗？'))return;
+    if(current()&&!confirm('临时显示分层示例？刷新可恢复已保存的记录。'))return;
     try{
       const v=++loadVersion,t=++templateVersion,key=active;
       const [svg,html]=await Promise.all(['layers.svg','interactive.html'].map(getExample));
       if(v!==loadVersion||t!==templateVersion||key!==active)return;
       slots[key]=makeSlot(JSON.stringify(Topo.fromImages([svg])),'layers.svg',['layers.svg']);
-      template={html,name:'interactive.html · 演示模板'};activate(key);
+      slots[key].demo=true;
+      if(!template)template={html,name:'interactive.html · 演示模板'};
+      activate(key,false);
       status('两层在相同位置绘制。点组名切换，勾选“HTML 只看本组”后点击右侧合分波器。',true);
     }catch(e){status(errString(e))}
   };
