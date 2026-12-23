@@ -136,6 +136,26 @@ Windows 默认安装到 `%USERPROFILE%\.agents\skills\topology-verify`，其他�
 
 **核对演示**　[MML 回显](examples/verify/result.mml.txt) 和 [JSON](examples/verify/input.json) 是等价的合成输入，任选其一。[演示规则](examples/verify/rules.md) 仅用于这组样本。对 [before.svg](examples/before.svg) 应有 7 条规则通过。对 [after.svg](examples/after.svg) 应定位到 R07，P1 提示使用了合并损耗 2.36 dB，而规则要求单点损耗 1.12 dB。
 
+### OTDR 多项规则并行验收
+
+用支持 SubAgent 的 CodeAgent 验图时，主任务在一份结果快照上并行分配以下四组。单图和多图使用同样的分工，避免每张图都重复加载知识库。只查一类规则时直接执行。
+
+| 执行方 | 规则 | 负责内容 |
+|---|---|---|
+| 主任务先推导一次 | D（30 条） | 转换、链路组装、诊断建议及双向下标映射 |
+| layout | P / C / L（35 条） | 画布、双排布局和坐标 |
+| elements | F / N / M（24 条） | 光纤、连接器双态及合并编号 |
+| devices | B / U / T（21 条） | BBP、RRU 和探测状态提示 |
+| events | E（19 条） | 事件顺序、联动键、按钮和建议卡片 |
+
+编号范围用于分工，判定依据来自用户审核的知识库。无需把大文件手工拆成四份。支持 `## 1. 公共绘图规则`、`## 第 2 章 数据规则` 等 Markdown 标题。以下命令可预览 3 个可用子代理时的分配和各章行号，无法可靠定位的章节返回 null，按实际标题或编号定位。
+
+```bash
+python -B skills/topology-verify/scripts/review_plan.py --kb "D:\OTDR\rules.md" --slots 3
+```
+
+子代理由宿主调度，脚本仅生成分工和行号索引。三个名额时由主任务同时核对 E 类。无子代理可用时按同一规则分组串行核对。完整示例 EX、待确认项 Q 及未定义的基线和告警章节不计为已验证规则。汇总时按图号、图层、规则和业务对象去重，检查遗漏与矛盾。详见[并行分工](skills/topology-verify/references/parallel-review.md)。
+
 ### OTDR 多端口目录验收
 
 给 CodeAgent 一个目录，放一份 DSP SFP、一份 DSP OPTPATHQUALITYDET 和本次要验的 SVG。指定端口后可直接验图。只给文件时先列出端口和图号，配对由你提供，工具不会猜测或主动追问。
@@ -165,7 +185,7 @@ python skills/topology-verify/scripts/parse_sfp_mml.py a.txt --compact -o sfp.js
 python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp a.txt --optpath b.txt --pair 0-0-4-0 0-200-0-0
 ```
 
-**RRU 波长可选。** 上例即使 SFP 只列出 BBP，仍会核对图中两个端口、BBP 的 1291 nm 和上下行链路。RRU 不在清单或波长为 null 时，跳过该波长检查，图中未显示也正常。两端波长均已知时分别比对。连接器名称按可用波长和审核过的绘图规则判断，命中彩光命名规则时应完整显示“合分波器或连接器”。
+**RRU 波长可选。** 上例即使 SFP 只列出 BBP，仍会核对图中两个端口、BBP 的 1291 nm 和上下行链路。RRU 不在清单或波长为 null 时，跳过数值比对。若已确认绘图字段为空且 U-03 适用，仍需核对可见的 `"NULL"`。仅凭 SFP 缺少对端记录不能推定该字段为空。两端波长均已知时分别比对。连接器名称按可用波长和审核过的绘图规则判断，命中彩光命名规则时应完整显示“合分波器或连接器”。
 
 **先列清单再选图**　不带 `--pair` 或 `--port` 运行一次，清单以 P1、P2 表示端口，F1、F2 表示图。随后用首行的快照编号替换 TOKEN，按需选择下面一种继续方式。
 

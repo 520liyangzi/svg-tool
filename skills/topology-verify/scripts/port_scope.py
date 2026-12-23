@@ -170,6 +170,9 @@ def compare_ports(index, records, targets):
     lines[:0] = [counts, "SFP [BBP,支持OTDR,波长(nm),图号,问题]"]
     lines.append("配对 [BBP,RRU,SFP波长对[BBP,RRU](nm),图号,问题]")
     lines.extend(pair_rows)
+    absent = sorted({t.rru for t in targets if t.rru and t.rru not in index})
+    if absent:
+        lines.append("SFP 未查询到的对端（仅已知端口）" + dumps(absent))
     lines.append("SVG [图号,文件,模式,BBP,RRU,问题,checks] 两端均为[图中端口,波长(nm),文字编号]")
     lines.extend(drawings)
     return lines, matched, scoped

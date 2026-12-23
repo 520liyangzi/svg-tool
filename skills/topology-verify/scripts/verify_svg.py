@@ -17,7 +17,7 @@ from detail_pages import dumps
 
 TTL_SECONDS = 1800
 PREFIX = "topology-verify-v1-"
-TABLES = ("nodes", "icons", "texts", "events", "links", "shapes", "groups", "checks", "diagnostics")
+TABLES = ("nodes", "icons", "texts", "events", "links", "shapes", "groups", "checks", "diagnostics", "canvas")
 MAX_SUMMARY = 3800  # Total stdout bytes, including the token and all files.
 
 
@@ -90,6 +90,9 @@ def load_snapshot(token, *, include_case=False):
 def capture(doc, data, graph):
     """Index only the selected scope. Keep full compact data-info, including global buttons."""
     tables = {name: {} for name in TABLES}
+    # The root SVG may be indexed as a group or an icon. Give layout checks a stable selector.
+    tables["canvas"]["ROOT"] = {key: doc.root.get(key) for key in ("width", "height", "viewBox", "style")
+                                if key in doc.root.attrib}
     for section in ("icons", "texts", "events", "links", "shapes", "groups"):
         tables[section] = {r["uid"]:r for r in data[section]}
     for group in data["group_tree"]:

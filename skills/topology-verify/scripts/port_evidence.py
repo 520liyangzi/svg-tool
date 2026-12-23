@@ -12,7 +12,8 @@ _VALUE = re.compile(
     r"(?:(?:端口号?|port|柜框槽)\s*[:：=]?\s*)?(?P<address>[0-9]{1,8}(?:\s*[-/]\s*[0-9]{1,8}){2,3})|"
     r"(?:端口号?|port)\s*[:：=]?\s*(?P<index>[0-9]{1,8})|"
     r"(?:(?P<label>波长|wavelength|λ)\s*(?:[（(]nm[）)])?\s*[:：=]?\s*)?"
-    r"(?P<number>[0-9]{1,6}(?:\.[0-9]+)?)(?P<unit>\s*(?:nm|纳米))?"
+    r"(?:(?P<placeholder>NULL)(?![a-z])|"
+    r"(?P<number>[0-9]{1,6}(?:\.[0-9]+)?)(?P<unit>\s*(?:nm|纳米))?)"
     r")(?![0-9./-])", re.I)
 
 
@@ -100,6 +101,9 @@ def extract_port(record, side="bbp", *, require_wave=True):
                     fields["index"].add(parts[3])
             elif m["index"]:
                 fields["index"].add(str(int(m["index"])))
+            elif m["placeholder"]:
+                # A visible label is evidence for U-03. Keep it distinct from JSON null.
+                fields["wave"].add(m["placeholder"])
             elif m["label"] or m["unit"] or re.fullmatch(r"[0-9]{4}(?:\.[0-9]+)?", m["number"]):
                 whole, _, decimal = m["number"].partition(".")
                 fields["wave"].add((str(int(whole)) + "." + decimal.rstrip("0")).rstrip("."))

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import html
+from concurrent.futures import ThreadPoolExecutor
 
 from install_skill import BASE, NAME, install
 
@@ -86,6 +87,34 @@ class VerifySvgTests(unittest.TestCase):
                      "EV005", "反射过强", "E012", "684,36,112,168",
                      "EV001[S1]+EV002[A0]", "EV003[S0]+EV004[A0]", "EV005[S0]+EV006[A1]"):
             self.assertIn(item, body)
+
+    def test_concurrent_rule_groups_share_one_unchanged_snapshot(self):
+        self.entry = install(self.work / "skills") / "scripts" / ENTRY.name
+        source = self.work / "parallel.svg"
+        source.write_text(OTDR.read_text(encoding="utf-8").replace(
+            "<svg ", '<svg style="background: #f7f8fc" ', 1), encoding="utf-8")
+        token, _ = self.summary(source)
+        snapshot, = self.cache.glob("*.json")
+        before = snapshot.read_bytes()
+        tasks = [("ROOT", "canvas", "style,viewBox"), ("N03", "icons", "state"),
+                 ("N01", "texts", "text"), ("G006", "events", "owner,type,index")]
+
+        def query(task):
+            key, table, fields = task
+            result = self.details(token, "F1:" + key, "--only", table, "--fields", fields,
+                                  "--max-bytes", "3800")
+            self.assertEqual(set(result["F1"]), {table})
+            return result["F1"][table]
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            canvas, elements, devices, events = pool.map(query, tasks)
+        self.assertEqual(canvas["ROOT"], {"style": "background: #f7f8fc", "viewBox": "0 0 820 240"})
+        self.assertEqual(elements["E007"]["state"], "active")
+        self.assertEqual(devices["T001"]["text"], "BBP")
+        self.assertEqual(events["EV003"], {"owner": "G006", "type": "messageTip", "index": 0})
+        self.assertEqual(events["EV004"]["index"], 1)
+        self.assertEqual(snapshot.read_bytes(), before)
+        self.assertEqual(list(self.cache.iterdir()), [snapshot])
 
     def test_connector_caption_uses_visible_text_not_template_or_last_match(self):
         original = OTDR.read_text(encoding="utf-8")

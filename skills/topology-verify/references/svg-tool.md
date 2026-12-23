@@ -16,7 +16,7 @@ python -B "<S>/scripts/verify_case.py" --resume TOKEN --port P1 F1
 python -B "<S>/scripts/verify_case.py" --resume TOKEN --pair P1 P4 F2 --pair P3 P5 F1
 ```
 
-RRU 可不在清单内，直接用用户给的完整端口。RRU 不支持探测、未查询到、没有波长均不影响 BBP 验图。配对行中 `["1291",null]` 表示只核对 BBP 波长，仍检查已指定的 RRU 端口。两端波长都有时按 BBP → RRU 顺序比对。不要用图上波长补值。只验选中范围，多个支持端口仅选一个时应核图数为 1。相同摘要行可复用，补查时使用当前图号。
+RRU 可不在清单内，直接用用户给的完整端口。RRU 不支持探测、未查询到、没有波长均不影响 BBP 验图。配对行中 `["1291",null]` 表示只核对 BBP 波长，仍检查已指定的 RRU 端口。U-03 的文字要求单独判断。若绘图字段明确为空且规则适用，须有可见的 `"NULL"`，通用 text_placeholder 提醒本身不能判错。两端波长都有时按 BBP → RRU 顺序比对。不要用图上波长补值。只验选中范围，多个支持端口仅选一个时应核图数为 1。相同摘要行可复用，补查时使用当前图号。
 
 同一张图可同时出现“合分波器或连接器”和“连接器”。先用本次选择的端口、可用波长和已审核规则定位适用节点，再逐个核对完整名称，不能做子串匹配或整图替换。“名称待确认”时按需合并查 `--only nodes,texts --fields kind,captionId,captionRefs,text,hidden`。图标名称、合分波器上的数字和隐藏文字均不能证明显示名称。
 
@@ -28,7 +28,8 @@ RRU 可不在清单内，直接用用户给的完整端口。RRU 不支持探测
 
 | 需要核对 | 对象与分类 | 可选字段，按规则取子集 |
 |---|---|---|
-| 事件类型和绑定 | EV 或 N，events | `type,owner,key` |
+| 根画布和背景 | ROOT，canvas | `width,height,viewBox,style` |
+| 事件类型、绑定和顺序 | EV 或 N，events | `type,owner,key,index,data.groupId` |
 | 按钮动作和禁用状态 | EV，events | `data.buttonDesc.action.type,data.buttonDesc.disable` |
 | 气泡内容和图标 | EV，events | `data.messageTipDesc.text,data.messageTipDesc.icon.data-icon` |
 | 提示与切换联动 | N，events | `data.id,data.toggleDesc.filterValue,data.messageTipDesc.defaultShow,data.toggleDesc.defaultActive` |
@@ -43,7 +44,7 @@ python -B "<V>" --details TOKEN D01 D02 --only diagnostics --fields "direction,r
 ```
 
 - N 关联对应图元、文字、路径和节点级事件。全局按钮直接用 EV 编号。无法确定编号时才按分类查必要字段，例如 `events --only events --fields type,owner,key` 获取索引。禁止拉取整个 `data`、弹窗对象或所有明细。没有 D 编号时先查按钮的 `tables` 拿表路径和行数，再按实际路径取列。
-- 分类有 nodes、icons、texts、links、shapes、events、groups、checks、diagnostics。多个分类或字段用逗号隔开。数组可用 `rows.0.status` 查首行，或 `"rows[].status,rows[].loss"` 只取这两列，结果中的 rows 保留原行序。缺失字段省略，显式 null 和 false 保留。内嵌图只保留签名及可提取信息。diagnostics 是图上内容，不能补业务预期。
+- 分类有 canvas、nodes、icons、texts、links、shapes、events、groups、checks、diagnostics。多个分类或字段用逗号隔开。数组可用 `rows.0.status` 查首行，或 `"rows[].status,rows[].loss"` 只取这两列，结果中的 rows 保留原行序。缺失字段省略，显式 null 和 false 保留。内嵌图只保留签名及可提取信息。diagnostics 是图上内容，不能补业务预期。
 
 ## 自动处理补查分页
 

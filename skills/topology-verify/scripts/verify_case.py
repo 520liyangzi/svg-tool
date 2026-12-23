@@ -86,7 +86,7 @@ def build_report(optical, images, index, targets):
     lines.insert(1, f"OPTPATHQUALITYDET {reason} → " + (",".join(refs) or "未绑定，不套用链路"))
     if refs:
         lines.extend(optical_lines(facts, issues))
-        lines.append("按已知波长及绘图规则核对名称。RRU 波长为 null 时跳过该波长校验。T 编号为图中文字。")
+        lines.append('按规则核对名称。RRU 波长未知时跳过数值比对。图中 "NULL" 是可见文字，按适用规则另核对。')
         lines.extend(drawing_lines(refs, records, summaries))
     return lines, {ref: record for ref, record in records.items() if ref in scoped}
 

@@ -178,6 +178,27 @@ class PortScopeTests(unittest.TestCase):
         report = self.call(self.folder, "--pair", "P3", "P6")
         self.assertIn("RRU 波长缺少可确认的标注", report)
 
+    def test_u03_visible_null_is_distinct_from_a_missing_rru_label(self):
+        peer = "0-200-0-0"
+        self.draw(right=peer, wave=None)
+        svg = self.folder / "one.svg"
+        original = svg.read_text(encoding="utf-8")
+        for separator, evidence_count in ((" ", 1), ('</text><text x="740" y="146">', 2)):
+            with self.subTest(separator=separator):
+                svg.write_text(original.replace(f"RRU {peer}</text>",
+                                                f"RRU {peer}{separator}NULL</text>"),
+                               encoding="utf-8")
+                report = self.call(self.folder, "--pair", "P3", peer)
+                drawing = next(json.loads(line) for line in report.splitlines() if line.startswith('["F1",'))
+                self.assertEqual(drawing[4][:2], [peer, "NULL"])
+                self.assertEqual(len(drawing[4][2]), evidence_count)
+                self.assertEqual(drawing[5], [])
+
+        self.sfp.write_text(json.dumps(self.rows + [
+            dict(port=peer, wavelength=1271, supportOtdr=False)]), encoding="utf-8")
+        report = self.call(self.folder, "--pair", "P3", peer)
+        self.assertIn("RRU 波长不符，预期 1271 nm", report)
+
     def test_explicit_pairs_keep_their_own_file_even_when_swapped(self):
         self.draw("a.svg", left="0-0-1-0", right="0-0-1-3", wave=1331)
         self.draw("b.svg", left="0-0-1-1")
