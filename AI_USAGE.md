@@ -13,12 +13,14 @@
 用户指定回显文件时，直接运行 `python -B skills/topology-verify/scripts/verify_case.py "<目录>" --sfp "<SFP 文件>" --optpath "<光路探测文件>"`，不要再猜文件类型。未指定的输入可省略对应参数，交给脚本自动识别。命令已内置中英文 DSP SFP 解析。仅从结果清单取端口、OTDR 能力和波长（nm），不重复换算。
 
 - 用户已给配对就在首次命令追加 `--pair 0-0-4-0 0-200-0-0`，多对可重复该参数。只给 BBP 时用 `--port 0-0-4-0`。两种参数都可以追加图号。
-- 未给验图范围时只列清单，不主动追问或猜测配对。用户随后指定时用 `verify_case.py --resume TOKEN --pair P1 0-200-0-0 F1` 继续。RRU 可直接用清单以外的完整地址。
+- 单图、单份探测且 SFP 仅一口明确支持、该口无冲突、其他口均明确不支持时，按 RESULT 自动验图，不推断 RRU。其余未选口的情况只列 INVENTORY，不追问。只列清单可加 `--inventory`。用户随后指定时用 `verify_case.py --resume TOKEN --pair P1 0-200-0-0 F1` 继续。RRU 可直接用清单以外的完整地址。
+- 两种阶段都按 NEXT 自动翻页，单独用 `verify_case.py --page TOKEN 2`，不能加 --resume。注明探测端口来源。自动选口遇表格或 JSON 端口冲突，仅查独立规则，不套用未绑定的探测。用户指定范围或明确确认共用后才跨口共用。命令回显只作提示。
+- GENERIC 依据分层组号、文字与图标核对 B/U，不猜上下行。坏事件按 C → EV → owner 及 host 字段定位，不能按坐标猜测。
 - RRU 无记录或波长为空时仍核对已知端口、BBP 波长与链路，跳过 RRU 波长数值比对。若 U-03 适用且已确认绘图字段为空，还需核对可见的 `NULL`。两端波长都有时分别核对。只验选定的图，共用一份探测结果，预期链路只推导一次。依据可用波长和已审核规则分别核对连接器名称。
 
 单独提供 DSP OPTPATHQUALITYDET 时，把文件路径直接交给脚本。业务事实只取本次解析 JSON 的 retCode、downlinkNodes、uplinkNodes、downlinkDiagnosis 和 uplinkDiagnosis，禁止从实图补预期。先按规则推导链路，再用 verify_svg.py 的摘要核对。仅在有差异或规则缺证据时合并编号，使用同一快照补查。验收默认不查 Java，只有复杂坐标且已获许可时可以查看对应计算方法。
 
-补查必须指定 `--only`、`--fields` 和 `--max-bytes 3800`。只查需要核对的具体字段，禁止拉整条事件的 data 或整个弹窗。例子中只核对诊断表的位置和状态。
+补查用 `--details TOKEN` 接验图结果编号，再接图内编号。指定 `--only`、`--fields` 和 `--max-bytes 3800`。路径不明用 `--paths` 替代 `--fields`，见[字段表](skills/topology-verify/references/svg-tool.md)。查组内文字用 `G010 --only texts`，不追加全图分类。只查需要核对的具体字段，禁止拉整条事件的 data 或整个弹窗。例子中只核对诊断表的位置和状态。
 
 ```bash
 python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN D01 D02 --only diagnostics --fields "direction,rows[].position,rows[].status" --max-bytes 3800

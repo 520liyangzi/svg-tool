@@ -42,6 +42,44 @@ class VerifySvgTests(unittest.TestCase):
             self.assertIn("error", result.stderr.lower())
         return result.stdout
 
+    def test_event_paths_are_discoverable_and_shorthand_preserves_the_real_path(self):
+        inner = {"type": "button", "buttonDesc": {"buttonDesc": {"disable": False, "text": "探测"},
+                 "action": {"type": "open", "dialogDesc": {"content": [
+                     {"type": "table", "data": {"columns": [], "data": [{"status": "ALARM"}]}}]}}}}
+        xml = self.work / "event.svg"
+        xml.write_text('<svg><g data-info="' + html.escape(json.dumps([inner])) + '"/></svg>', encoding="utf-8")
+        token, _ = self.summary(xml)
+        paths = self.details(token, "--only", "events", "EV001", "--paths")["F1"]["events"]["EV001"]
+        field = "data.buttonDesc.buttonDesc.disable"
+        self.assertIn(field, paths)
+        self.assertIn("tables[].path", paths)
+        self.assertNotIn("ALARM", str(paths))
+        row = self.details(token, "EV001", "--only", "events", "--fields",
+                           "switch,disable,text,tables")["F1"]["events"]["EV001"]
+        self.assertIs(row[field], False)
+        self.assertEqual(row["data.buttonDesc.buttonDesc.text"], "探测")
+        column = "data." + row["tables"][0]["path"] + ".data[].status"
+        row = self.details(token, "EV001", "--only", "events", "--fields", column)["F1"]["events"]["EV001"]
+        self.assertEqual(list(row.values()), [[{"status": "ALARM"}]])
+        token, _ = self.summary(OTDR)
+        row = self.details(token, "N02", "N05", "--only", "events", "--fields", "switch")["F1"]["events"]
+        self.assertEqual(row["EV005"]["switch"], "S0")
+        self.assertEqual(row["EV006"]["switch"], "A1")
+
+    def test_invalid_event_trace_and_group_text_subtree(self):
+        xml = self.work / "event.svg"
+        xml.write_text('<svg><g id="BBP"><g data-info="secret-invalid"><g><text>发起探测</text></g></g>'
+                       '<text>相邻</text></g></svg>', encoding="utf-8")
+        token, summary = self.summary(xml)
+        self.assertIn("bad_data_info → EV001 → G003", summary)
+        self.assertNotIn("secret-invalid", summary)
+        data = self.details(token, "EV001", "--only", "events", "--fields",
+                            "owner,host.semantic,host.ancestor.semantic,host.sourceUid")["F1"]["events"]
+        self.assertEqual(data["EV001"], {"owner": "G003", "host.semantic": "发起探测",
+                                        "host.ancestor.semantic": "BBP", "host.sourceUid": "T001"})
+        result = self.details(token, "G003", "--only", "texts", "--fields", "text")
+        self.assertEqual(result["F1"]["texts"], {"T001": {"text": "发起探测"}})
+
     def summary(self, *args):
         header, _, body = self.invoke(*args).partition("\n")
         self.assertRegex(header, r"^SNAPSHOT \S+$")

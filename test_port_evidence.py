@@ -127,3 +127,60 @@ class PortEvidenceTests(unittest.TestCase):
                 self.assertIsNone(result["port"])
                 self.assertIsNone(result["wavelength"])
                 self.assertTrue(result["issues"])
+
+    def test_state_layers_keep_endpoint_and_text_ids_without_double_counting(self):
+        content = ('<g><rect data-icon="bbp_demo"/><text>0-0-4</text><text>0</text>'
+                   '<text>1291nm</text></g><g class="rru"><text>0-200-0-0 NULL</text></g>')
+        svg = (f'<g class="otdr-detect NORMAL">{content}</g>'
+               f'<g class="otdr-detect DETECTING">{content}</g>')
+        result = simple(svg)
+        self.assertEqual((result["port"], result["wavelength"], result["issues"]),
+                         ("0-0-4-0", "1291", []))
+        self.assertEqual(result["layers"], [
+            ["G002", "otdr-detect NORMAL", True, ["G003"], "0-0-4-0", "1291",
+             ["T001", "T002", "T003"], []],
+            ["G005", "otdr-detect DETECTING", True, ["G006"], "0-0-4-0", "1291",
+             ["T005", "T006", "T007"], []]])
+        peer = simple(svg, "rru")
+        self.assertEqual((peer["port"], peer["wavelength"], peer["evidence"], peer["issues"]),
+                         ("0-200-0-0", "NULL", ["T004", "T008"], []))
+
+    def test_conflicts_independent_of_layer_names(self):
+        base = '<g data-layer="idle"><text>BBP 0-0-4-0 1291nm</text></g>'
+        for address, wave, port, issue in [
+                ("0-0-4-0", "1331", "0-0-4-0", "跨图层波长标注冲突"),
+                ("0-0-1-0", "1291", None, "跨图层端口标注冲突")]:
+            with self.subTest(address=address, wave=wave):
+                result = simple(base + f'<g data-layer="busy"><text>BBP {address} {wave}nm</text></g>')
+                self.assertEqual((result["port"], result["wavelength"]), (port, None))
+                self.assertIn(issue, result["issues"][0])
+                self.assertEqual(result["layers"][1][4:7], [address, wave, ["T002"]])
+
+    def test_hidden_layer_is_separate_and_does_not_supply_visible_labels(self):
+        hidden = ('<g class="state-a" style="display:none"><g class="bbp"><text>0-0-4-0</text>'
+                  '<text>1331</text><text visibility="hidden">1111</text>'
+                  '<g style="opacity:0"><text>1234</text></g></g></g>')
+        result = simple(hidden + '<g class="state-b"><text>BBP 0-0-4-0 1291</text></g>')
+        self.assertEqual(result["layers"][0][2:],
+                         [False, ["G003"], "0-0-4-0", "1331", ["T001", "T002"], []])
+        self.assertEqual((result["port"], result["wavelength"], result["evidence"]),
+                         ("0-0-4-0", "1291", ["T005"]))
+        self.assertIn("跨图层波长标注冲突", result["issues"][0])
+        result = simple(hidden + '<g class="state-b" opacity="0"><text>BBP 0-0-4-0 1331</text></g>')
+        self.assertEqual((result["port"], result["wavelength"], result["evidence"]), (None, None, []))
+        self.assertTrue(result["issues"])
+
+    def test_no_joining_partial_layers_or_duplicate_local_endpoints(self):
+        fragments = ('<g class="A"><g class="bbp"><text>0-0-4</text></g></g>'
+                     '<g class="B"><g class="bbp"><text>0</text><text>1291</text></g></g>')
+        first = '<g class="bbp"><text>0-0-4-0 1291</text></g>'
+        second = '<g class="bbp"><text>0-0-1-0 1331</text></g>'
+        for svg in (fragments, first + second, first * 2, f'<g class="rack">{first}</g>' * 2,
+                    f'<g class="A">{first}{second}</g>',
+                    f'<g class="A">{first}{second}</g><g class="B">{first}</g>'):
+            with self.subTest(svg=svg):
+                result = simple(svg)
+                self.assertEqual((result["port"], result["wavelength"]), (None, None))
+                self.assertTrue(result["issues"])
+                if svg != fragments:
+                    self.assertIn("多个 BBP", " ".join(result["issues"]))

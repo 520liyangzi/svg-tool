@@ -14,6 +14,7 @@ import zipfile
 
 import detail_pages
 from detail_pages import dumps
+from event_hosts import attach_hosts
 
 TTL_SECONDS = 1800
 PREFIX = "topology-verify-v1-"
@@ -89,6 +90,7 @@ def load_snapshot(token, *, include_case=False):
 
 def capture(doc, data, graph):
     """Index only the selected scope. Keep full compact data-info, including global buttons."""
+    from otdr_routes import switch_flag
     tables = {name: {} for name in TABLES}
     # The root SVG may be indexed as a group or an icon. Give layout checks a stable selector.
     tables["canvas"]["ROOT"] = {key: doc.root.get(key) for key in ("width", "height", "viewBox", "style")
@@ -99,6 +101,8 @@ def capture(doc, data, graph):
         uid = group["uid"]
         tables["groups"][uid] = dict(doc.by_id[uid], group=group)
     tables["checks"] = {f"C{i:03}":r for i,r in enumerate(data["checks"],1)}
+    for event in tables["events"].values():
+        event["switch"] = switch_flag(event)
     if graph:
         tables["nodes"] = graph["nodes"]
         tables["diagnostics"] = {f"D{i:02}":r for i,r in enumerate(graph["diagnostics"],1)}
@@ -106,7 +110,23 @@ def capture(doc, data, graph):
         for uid, icon in graph["icons"].items():
             tables["icons"][uid] = dict(tables["icons"][uid], template=icon["template"],
                                          templateSource=icon["source"], dataIcon=icon["dataIcon"])
+    attach_hosts(tables, doc)
     return tables
+
+
+def bad_bindings(tables):
+    """Lead with resolvable selectors even when a long summary gets shortened."""
+    for uid, check in tables["checks"].items():
+        if check["code"] != "bad_data_info":
+            continue
+        event = tables["events"].get(check.get("event"))
+        if event:
+            host = event["host"]
+            parent = host.get("ancestor", {})
+            context = {"layer": host.get("layer"), "ancestor": parent.get("semantic"),
+                       "host": host.get("semantic") or "身份未知", "source": host["source"]}
+            label = dumps({key: value for key, value in context.items() if value})
+            yield f'{uid} bad_data_info → {event["uid"]} → {event["owner"]} {label}'
 
 
 def generic_rows(data):
@@ -224,10 +244,11 @@ def inspect_files(paths, group, full=False, *, tolerate_bad_svg=False, file_refs
                                 mode="INVALID", scope=None, tables={name:{} for name in TABLES})
             continue
         mode, text, graph = summarize(doc, data, catalog, full)
-        summaries.append(f"[{ref}] {mode} {doc.source.name}\n{text}")
+        tables = capture(doc, data, graph)
+        summaries.append("\n".join([f"[{ref}] {mode} {doc.source.name}", *bad_bindings(tables), text]))
         records[ref] = dict(source=str(path), stamp=version, file=doc.source.name,
                             sha256=doc.source.hash, mode=mode, scope=data["summary"].get("scope"),
-                            tables=capture(doc, data, graph))
+                            tables=tables)
     return summaries, records
 
 
@@ -235,7 +256,8 @@ MISSING = object()
 
 
 def lookup(row, field):
-    for key in field.split("."):
+    # tables[].path uses JS-style indices, while CLI paths also accept rows.0.status.
+    for key in re.sub(r"\[([0-9]+)\]", r".\1", field).split("."):
         if isinstance(row, dict) and key in row:
             row = row[key]
         elif isinstance(row, list) and key.isdecimal() and int(key) < len(row):
@@ -267,7 +289,39 @@ def project(row, fields):
     return result
 
 
-def select_tables(tables, keys, only, fields):
+def field_paths(value, prefix=""):
+    """Describe observable leaves, not their values. Collapse repeated row schemas."""
+    if isinstance(value, dict) and value:
+        for key, child in value.items():
+            yield from field_paths(child, f"{prefix}.{key}" if prefix else key)
+    elif isinstance(value, list) and value:
+        for child in value:
+            if isinstance(child, dict) and child:
+                yield from field_paths(child, prefix + "[]")
+            else:
+                yield prefix
+    else:
+        yield prefix
+
+
+def selected_row(name, row, fields, paths):
+    if paths:
+        return sorted(set(field_paths(row)))
+    result = project(row, fields)
+    if fields and name == "events":
+        # Return actual keys, including both locations if an exporter sets both.
+        extra = []
+        if "disable" in fields:
+            extra.extend(("data.buttonDesc.disable", "data.buttonDesc.buttonDesc.disable"))
+        if "text" in fields:
+            extra.extend(("data.text", "data.messageTipDesc.text", "data.buttonDesc.text",
+                          "data.buttonDesc.buttonDesc.text"))
+        if extra:
+            result.update(project(row, extra))
+    return result
+
+
+def select_tables(tables, keys, only, fields, paths=False):
     wanted = {name:set() for name in TABLES}
     # A g with data-icon can be both a group and an icon.
     for key in keys:
@@ -281,6 +335,19 @@ def select_tables(tables, keys, only, fields):
                 found = True
         if not found:
             raise ValueError("当前图及范围内无此编号或分类 " + key)
+    # A category used as a positional selector is global. Gxxx --only texts
+    # requests just the group's descendants, retaining original layer and UID.
+    groups = set(keys).intersection(tables["groups"])
+    parts = set(only or ()).intersection(("texts", "icons", "links", "shapes"))
+    if groups and parts:
+        stack = list(groups)
+        while stack:
+            for child in tables["groups"][stack.pop()].get("group", {}).get("children", []):
+                if child in tables["groups"] and child not in groups:
+                    groups.add(child)
+                    stack.append(child)
+        for name in parts:
+            wanted[name].update(uid for uid, row in tables[name].items() if row.get("group_uid") in groups)
     for uid in wanted["nodes"]:
         node = tables["nodes"][uid]
         for name in ("icons","texts","links","events"):
@@ -302,11 +369,11 @@ def select_tables(tables, keys, only, fields):
         if only and name not in only:
             continue
         if only or wanted[name] or name in keys:
-            result[name] = {k:project(row,fields) for k,row in rows.items() if k in wanted[name]}
+            result[name] = {k:selected_row(name,row,fields,paths) for k,row in rows.items() if k in wanted[name]}
     return result
 
 
-def details(records, selectors, only=None, fields=None):
+def details(records, selectors, only=None, fields=None, paths=False):
     if only and not set(only).issubset(TABLES):
         raise ValueError("--only 仅支持 " + ",".join(TABLES))
     chosen = {}
@@ -325,13 +392,13 @@ def details(records, selectors, only=None, fields=None):
     for idx, keys in chosen.items():
         entry = records[idx]
         result[idx] = {} if only else {k:entry[k] for k in ("file","scope","mode","sha256")}
-        result[idx].update(select_tables(entry["tables"], keys, only, fields))
+        result[idx].update(select_tables(entry["tables"], keys, only, fields, paths))
     return result
 
 
 def emit_details(result, args, snapshot):
     output = dumps(result)
-    budget = args.max_bytes or (MAX_SUMMARY if args.page is not None or args.all_pages else None)
+    budget = args.max_bytes or (MAX_SUMMARY if args.paths or args.page is not None or args.all_pages else None)
     if not budget or len(output.encode()) + 1 <= budget:
         if args.page not in (None, 1):
             raise ValueError("补查页码无效")
@@ -362,7 +429,14 @@ def emit_details(result, args, snapshot):
 
 
 def main():
-    p = argparse.ArgumentParser(description="优先输出 OTDR 链路摘要，按需选择字段并自动分批补查")
+    p = argparse.ArgumentParser(description="优先输出 OTDR 链路摘要，按需选择字段并自动分批补查",
+                                formatter_class=argparse.RawDescriptionHelpFormatter,
+                                epilog="""先填 SNAPSHOT 后的结果编号 TOKEN，再填图内编号。
+  verify_svg.py --details TOKEN EV005 --only events --paths
+  verify_svg.py --details TOKEN N02 N05 --only events --fields owner,switch --max-bytes 3800
+  verify_svg.py --details TOKEN G010 --only texts --fields text,hidden --max-bytes 3800
+  verify_svg.py --next CURSOR
+目录清单和结果翻页请用 verify_case.py --page TOKEN 2""")
     p.add_argument("targets", nargs="*", help="SVG 或单图 ZIP。补查时为节点、图元、事件等编号或分类")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--details", metavar="TOKEN", help="只读取本次快照，可同时指定多个编号")
@@ -376,14 +450,16 @@ def main():
     p.add_argument("--full", action="store_true", help="人工排查时展开原版长摘要")
     p.add_argument("--max-bytes", type=int, help="限制摘要或补查输出的 UTF-8 字节数，至少 512")
     p.add_argument("--only", help="只回传指定分类，如 events,texts")
-    p.add_argument("--fields", help="按 UID 只回传逗号分隔的字段路径，数组可用 rows[].status")
-    args = p.parse_args()
+    projection = p.add_mutually_exclusive_group()
+    projection.add_argument("--fields", help="字段用逗号隔开，如 owner,data.buttonDesc.buttonDesc.disable 或 rows[].status")
+    projection.add_argument("--paths", action="store_true", help="只列所选编号的可用字段路径，不含值")
+    args = p.parse_intermixed_args()
     if args.next is not None:
-        if (args.targets or args.group or args.no_cache or args.only or args.fields or args.full
+        if (args.targets or args.group or args.no_cache or args.only or args.fields or args.paths or args.full
                 or args.page is not None or args.all_pages or args.max_bytes is not None):
             p.error("--next 只接收游标，自动沿用原查询和字节上限")
     elif not args.targets:
-        p.error("请提供 SVG 文件或补查编号")
+        p.error("请提供 SVG 文件或补查编号，例如 --details TOKEN EV005 --only events --paths")
     if (args.page is not None or args.all_pages) and not (args.details or args.select):
         p.error("--page 和 --all-pages 仅用于 --details 或 --select")
     if args.full and (args.details or args.select or args.max_bytes is not None):
@@ -392,8 +468,8 @@ def main():
         p.error("--max-bytes 至少为 512")
     if args.details and args.group:
         p.error("补查沿用原始范围，无需 --group")
-    if (args.only or args.fields) and not (args.details or args.select):
-        p.error("--only 和 --fields 用于 --details 或 --select")
+    if (args.only or args.fields or args.paths) and not (args.details or args.select):
+        p.error("--only、--fields 和 --paths 用于 --details 或 --select")
     for option in ("only", "fields"):
         raw = getattr(args, option)
         if raw is not None:
@@ -407,13 +483,17 @@ def main():
             return 0
         snapshot = None
         if args.details:
+            if not re.fullmatch("[a-f0-9]{32}", args.details):
+                raise ValueError("快照编号无效。--details 后先填 SNAPSHOT 的 32 位编号，再填 EV005 等图内编号")
             snapshot = load_snapshot(args.details, include_case=True)
+            if "ports" in snapshot.get("case", {}):
+                raise ValueError("清单不能补查图元。请先用 verify_case.py --resume TOKEN --port P1 F1 选图，再用 RESULT 编号")
             records = snapshot["files"]
         else:
             summaries, records = inspect_files(args.targets, args.group, args.full)
         if args.details or args.select:
             keys = args.targets if args.details else [args.select]
-            result = details(records, keys, args.only, args.fields)
+            result = details(records, keys, args.only, args.fields, args.paths)
             emit_details(result, args, snapshot)
         else:
             token = None

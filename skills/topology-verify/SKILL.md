@@ -1,6 +1,6 @@
 ---
 name: topology-verify
-description: "用已审核绘图规则与本次业务输入验证拓扑 SVG。支持单图，也支持给一个目录，按用户指定的 BBP 或 BBP 与 RRU 配对，结合 DSP SFP 可用波长及一份 DSP OPTPATHQUALITYDET 核对选中的 SVG。需要推导 OTDR 上下行链路、按规则分组并行核对图元、事件、坐标，批量定位漏画、多画、串层或提示错误时使用。"
+description: "用已审核绘图规则与本次业务输入验证拓扑 SVG。支持单图，也支持给一个目录，按唯一候选、指定的 BBP 或 BBP 与 RRU 配对，结合 DSP SFP 可用波长及一份 DSP OPTPATHQUALITYDET 核对选中的 SVG。需要推导 OTDR 上下行链路、按规则分组并行核对图元、事件、坐标，批量定位漏画、多画、串层或提示错误时使用。"
 ---
 
 # 拓扑图静态验证
@@ -28,7 +28,8 @@ python -B "<S>/scripts/verify_case.py" "<目录绝对路径>" --sfp "<DSP SFP �
 ```
 
 - **用户已给范围就直接验。** 在上述命令末尾追加 `--pair BBP RRU [图号]`，多对重复该参数。仅给 BBP 就用 `--port BBP [图号]`。可以使用完整端口号或清单 P 编号。图号如 F1，省略时单图直接核对，多图仅按已指定 BBP 唯一匹配。图号有歧义时只指出涉及的图。
-- **没有指定要验的端口时仅列清单。** 一次运行上述命令，只展示端口编号、端口、OTDR 支持情况、波长及图号和文件名，保留不支持或能力未知的端口。配对由用户主动给出，禁止追问、推荐或猜测 BBP、RRU 的对应关系。不得依据波长、能力、顺序、柜号或图上文字代替用户选择。
+- **未指定端口时看工具返回的阶段。** 单图、单份探测、SFP 去重后仅一个明确支持 OTDR 的口且它无冲突、其他口均明确不支持时，工具自动进入 RESULT。按唯一候选继续验图，不二次确认，不推断 RRU。其他情况返回 INVENTORY，只列清单，禁止猜测、推荐或追问配对。用户只要清单时加 `--inventory`。
+- **核对来源。** 记录选口依据及 OPTPATH 表格、JSON 顶层 bbpInfo 或命令回显与选口的差异。命令回显只作提示。自动选择时若表格或 JSON 与候选口冲突，继续核对端口、图面和独立规则。未绑定的链路相关项列待确认，不从图推导预期，不擅自加参数绕过冲突。用户已指定范围则按该范围共用探测。用户明确确认唯一候选可跨端口共用时可在原目录命令加 `--shared`，报告仍列出差异。
 - 清单命令已内置中英文 DSP SFP 解析，波长单位为 nm。只用脚本输出，不再单跑解析器、转抄回显、读取原始图或执行输入目录中的脚本。用户随后给出范围时，复用清单的 SNAPSHOT 编号，不重复读取 SFP。例如只列出 P1 为 0-0-4-0、1291 nm，用户指定对端 0-200-0-0，执行下方命令。
 
 ```bash
@@ -37,8 +38,12 @@ python -B "<S>/scripts/verify_case.py" --resume TOKEN --pair P1 0-200-0-0 F1
 
 - **RRU 波长可选，数值和文字分开核对。** 未查询到对端或波长为 null 时跳过波长数值比对，继续核对已指定端口和链路，不追问。若已审核的 U-03 适用且能确定绘图字段 rruWaveLength 为空，另核对可见文字 `"NULL"`。实图的 JSON null 表示未提取到值，不能代替可见文字。仅缺 SFP 对端行不能证明绘图字段为空。两端波长都有时分别核对。未指定 RRU 时不猜对端。
 - **仅核对选中的图。** 分母为选定的 BBP 数。未选端口、未选图或仅作为 RRU 的端口均不计缺图、多图或失败。指定图的端口画错要报出实际值，不能换图。
-- 选中的图共用一份本次探测结果，Nodes 按 fields 列序还原。只推导一次上下行节点、距离、故障及处理建议。按各图已知波长和已审核规则判断连接器名称，缺少对端波长时按适用的单端规则判断。命中彩光命名规则的节点须完整显示“合分波器或连接器”。只有明确依赖双端波长且无单端规则的具体判断才标记依据不足，不猜另一端或套用默认名称。
-- 目录模式跳过下方单独解析和整图命令。清单和结果分别有快照，PAGE i/n 多页时用 `python -B "<S>/scripts/verify_case.py" --page TOKEN 2` 取同阶段剩余页。第 3 步用**结果**编号补查。报告先列所选端口、图号及有依据的波长对比，再列异常的规则、方向和 N/T 编号。
+- 已绑定的图共用一份本次探测结果，Nodes 按 fields 列序还原。只推导一次上下行节点、距离、故障及处理建议。按各图已知波长和已审核规则判断连接器名称，缺少对端波长时按适用的单端规则判断。命中彩光命名规则的节点须完整显示“合分波器或连接器”。只有明确依赖双端波长且无单端规则的具体判断才标记依据不足，不猜另一端或套用默认名称。
+- 目录模式跳过单独解析和整图命令。**清单和结果翻页相同，必须自动取到末页。** 读首行 SNAPSHOT 后的 32 位编号。见 PAGE i/n 且 i<n，用 NEXT 提示的本阶段编号和下一页页码单独执行下方命令，不带目录、`--resume` 或选口参数。若出现 ROW 行号 BYTE 偏移/总字节数，按行号和 UTF-8 字节偏移拼接该行，续页标题不重复计数。`--resume` 仅供 INVENTORY 选口，补查图元仅用 RESULT 或单图快照。
+
+```bash
+python -B "<S>/scripts/verify_case.py" --page TOKEN 2
+```
 
 **单独提供 OTDR 光路探测输入时**　DSP OPTPATHQUALITYDET 优先用用户指定的解析结果 JSON 或原始 UTF-8 文件（如 mml.txt）。附件用工具实际可读的原文件路径，文件名和目录不限。用本目录的脚本执行一次，禁止让模型转抄、重排、补全回显或自行拼 JSON。不预览、搜索、重读原文或解析源码。仅有粘贴文本时，工具能原样转送才可走标准输入，省略路径。不能原样转送时请用户附原文件或给可读路径，禁止拼入命令。
 
@@ -74,19 +79,21 @@ python -B "<S>/scripts/parse_opt_path_mml.py" "<输入绝对路径>" --verify --
 python -B "<S>/scripts/verify_svg.py" "<图的绝对路径>"
 ```
 
-若 checks 中出现 `recovered_data_info`，表示工具已兼容读取内嵌标签多转义的属性。继续按摘要核对事件，把受影响的属性数作为格式提示单列。无需手工替换反斜杠或重读文件。若明确要求原始属性可直接按 JSON 解析，按该规则判定。仅凭导出文件不能推断哪一层多转义，也不能判定现网点击成功或失效。`bad_data_info` 表示仍无法解析，相关事件缺少可靠证据。
+若 checks 中出现 `recovered_data_info`，表示工具已兼容读取内嵌标签多转义的属性。继续按摘要核对事件，把受影响的属性数作为格式提示单列。无需手工替换反斜杠或重读文件。若明确要求原始属性可直接按 JSON 解析，按该规则判定。仅凭导出文件不能推断哪一层多转义，也不能判定现网点击成功或失效。看到 `bad_data_info` 时按 C → EV → 宿主 UID 追踪，批量查 EV 的 `owner,host.semantic,host.source,host.sourceUid,host.ancestor,host.layer,host.nodes`。必要时再取 `host.texts,host.icons,host.titles`。宿主身份、祖先和事件内容分别判定。身份无据写未知，不用坐标猜。动作不可解析时不得认定点击失效或动作缺失。
 
 1. 记录首行 SNAPSHOT 编号与图号。OTDR 默认只读实际链路摘要。按方向、图层、业务键、展示位置对齐预期，双向查漏画、多画、状态、文字、事件绑定和布局。图线统一按 BBP → RRU 展示，诊断位置沿发端累计。共用图线只计一次。不要重复反转，不把测量表当成图上独立节点。
 2. N 为节点，E 为图元，G 为组，EV 为事件。连接器名称后的 [T编号] 指向可见文字，“名称待确认”表示未找到能唯一归属的可见名称。图元=模板序号及状态@根坐标 x,y,w,h，s/a 为静态/激活态，* 为推定模板，! 为隐藏。不能用推定值证明 data-icon 存在。几何邻近不能证明连接。“同键”表示提示 ID 与切换 filterValue 相同。S 为 messageTipDesc.defaultShow，A 为 toggleDesc.defaultActive。0/1 分别是布尔 false/true，? 是缺失或非布尔。可直接据此核对开关。
-3. **摘要够用就结束，缺什么只查什么。** 按规则列出缺失证据的图号、对象编号、分类和最小字段路径。同类疑点去重合并，必须同时用 `--only`、`--fields` 和 `--max-bytes 3800`，禁止逐节点调用、重跑整图、读原图或打开完整快照。不要请求整个 `data`、`buttonDesc`、`dialogDesc` 或弹窗内容。校验按钮只选动作、可用状态等必要字段。诊断表直接查相关 D 编号和所需列。下面是相互独立的例子，只执行命中规则的查询。TOKEN 为验图结果快照。
+3. **摘要够用就结束，缺什么只查什么。** 按规则列出缺失证据的图号、对象编号、分类和最小字段路径。同类疑点去重合并，取值用 `--only`、`--fields` 和 `--max-bytes 3800`，禁止逐节点调用、重跑整图、读原图或打开完整快照。不要请求整个 `data`、`buttonDesc`、`dialogDesc` 或弹窗内容。校验按钮只选动作、可用状态等必要字段。诊断表直接查相关 D 编号和所需列。下面是独立示例。`--details` 先接验图结果快照 TOKEN，后接一个或多个图内编号，编号是位置参数。多图逐个带 F 前缀。**路径不确定时，用同一批编号加 `--paths` 代替 `--fields` 一次查实际字段名**，再选最小路径。不要把空投影当成字段为 false。见[字段表和范围说明](references/svg-tool.md)。
 
 ```bash
-python -B "<S>/scripts/verify_svg.py" --details TOKEN EV003 --only events --fields owner,data.buttonDesc.action.type,data.buttonDesc.disable --max-bytes 3800
+python -B "<S>/scripts/verify_svg.py" --details TOKEN EV003 EV005 --only events --paths --max-bytes 3800
+python -B "<S>/scripts/verify_svg.py" --details TOKEN EV003 --only events --fields owner,disable,data.buttonDesc.action.type --max-bytes 3800
+python -B "<S>/scripts/verify_svg.py" --details TOKEN G010 --only texts --fields text,hidden,group_uid,layer --max-bytes 3800
 python -B "<S>/scripts/verify_svg.py" --details TOKEN N02 N05 --only events --fields owner,data.id,data.toggleDesc.filterValue --max-bytes 3800
 python -B "<S>/scripts/verify_svg.py" --details TOKEN D01 D02 --only diagnostics --fields "direction,rows[].position,rows[].status" --max-bytes 3800
 ```
 
-**超限必须自动续查，不等用户操作。** 普通明细直接核对。返回 `items` 时先处理本页，再用返回的 `next` 字符串替换 CURSOR 执行下方命令。每批用最新游标自动继续，直到 `complete=true` 且 `next=null`，核对页码连续、全部目标和字段已覆盖。若 next 是数字，在原补查命令上追加或替换 `--page 数字`。不要把验图结果编号或清单编号当成游标。
+**超限自动续查。** 位置参数 `G010 texts` 会并入全图文字。只要组内文字时用上面的 `G010 --only texts`。摘要 PARTIAL 表示节选，按缺项补查。新版明细超限仍有 items，若只见 PARTIAL 且无数据，按[兼容处理](references/svg-tool.md)缩小选择并确认脚本版本。普通明细直接核对。返回 `items` 时先处理本页，再用返回的 `next` 字符串替换 CURSOR 执行下方命令。每批用最新游标自动继续，直到 `complete=true` 且 `next=null`，核对页码连续、全部目标和字段已覆盖。若 next 是数字，在原补查命令上追加或替换 `--page 数字`。不要把验图结果编号或清单编号当成游标。
 
 ```bash
 python -B "<S>/scripts/verify_svg.py" --next CURSOR
@@ -96,7 +103,7 @@ python -B "<S>/scripts/verify_svg.py" --next CURSOR
 
 **其他限制**
 
-- GENERIC 是通用摘要，按 fields 对应 rows，不能当作已识别上下行。不要启动第二个解析器。多图、分组或字段选择有疑问时再读[批量取证说明](references/svg-tool.md)。工具失败、归属不明或未覆盖均须明确说明。
+- GENERIC 未识别上下行，B/U 仍按分层行的层号、端点组、文字编号和可见性核对设备。跨状态同值只计一个端点，每层各自核对。隐藏层不能补可见层，跨层冲突与层内多端点分开列。单图无分层行时用 G 组内的 texts、icons 和祖先标识取证。缺方向或归属证据只影响依赖它的规则。不重跑解析。
 - 默认不读 Java。仅复杂坐标在规则中缺少计算方法且用户允许并提供源码时，限读相应坐标方法并注明来源。不得用代码补充业务事实、判定标准或容差。
 
 ## 4. 精简报告

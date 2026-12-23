@@ -15,7 +15,8 @@ INTEGER = re.compile(r"[+-]?\d+")
 CN = re.compile(r"^本次(下行|上行)光路质量探测(详细信息|诊断结果分析)$")
 EN = re.compile(r"^Current (Downlink|Uplink) Optical Path Quality Detection "
                 r"(Details|Diagnosis Result Analysis)$", re.I)
-BOUNDARY = re.compile(r"^(?:[上前]\s*(?:一\s*)?次|previous\b|last\b|"
+HISTORY = re.compile(r"^(?:[上前]\s*(?:一\s*)?次|历史|previous\b|last\b|history\b|historical\b)", re.I)
+BOUNDARY = re.compile(r"^(?:"
                       r"本\s*次\s*[上下]\s*行\s*光路质量探测(?:详|诊)|"
                       r"current\s+(?:downlink|uplink)\s+optical\s+path\b)", re.I)
 ADVICE_HEADERS = {"故障原因及处理建议", "fault cause and handling suggestions"}
@@ -63,7 +64,7 @@ def from_mml(text, issues=None):
             sections[key] = None
             active, items, problem = key, [], None
             continue
-        if BOUNDARY.match(title):
+        if HISTORY.match(title) or BOUNDARY.match(title):
             active = None
             continue
         if active is None:

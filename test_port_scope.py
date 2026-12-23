@@ -64,7 +64,7 @@ class PortScopeTests(unittest.TestCase):
                                                encoding="utf-8")
         for sfp_arg, opt_arg in ((sfp.name, optical), (sfp, optical.name)):
             with self.subTest(sfp=sfp_arg, optpath=opt_arg):
-                menu = self.call(self.folder, "--sfp", sfp_arg, "--optpath", opt_arg)
+                menu = self.call(self.folder, "--sfp", sfp_arg, "--optpath", opt_arg, "--inventory")
                 self.assertIn('["P1","0-0-1-2",true,"1331"]', menu)
                 self.assertIn('["P2","0-64-0-1",false,"1271"]', menu)
                 self.assertNotIn("P3", menu)
@@ -160,7 +160,7 @@ class PortScopeTests(unittest.TestCase):
             with self.subTest(peer=peer):
                 count = 2 if peer else 1
                 raw.write_text(header + peer + f"(结果个数 = {count})\n", encoding="utf-8")
-                menu = self.call(self.folder, "--sfp", raw.name, "--optpath", self.optical.name)
+                menu = self.call(self.folder, "--sfp", raw.name, "--optpath", self.optical.name, "--inventory")
                 self.assertIn('["P1","0-0-4-0",true,"1291"]', menu)
                 report = self.call("--resume", self.token(menu), "--pair", "P1", "0-200-0-0")
                 self.assertIn('["0-0-4-0","0-200-0-0",["1291",null],["F1"],[]]', report)

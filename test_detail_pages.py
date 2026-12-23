@@ -67,6 +67,17 @@ class DetailPageTests(unittest.TestCase):
                 self.assertIsNone(page["next"])
         return result
 
+    def test_mixed_group_and_table_still_returns_evidence_on_every_page(self):
+        self.source.write_text("<svg><g><text>组内</text></g>" +
+                               "".join(f"<text>外部文字{i}</text>" for i in range(100)) +
+                               "</svg>", encoding="utf-8")
+        token = self.cli(self.source).split()[1].decode()
+        data = self.collect(512, "--details", token, "G002", "texts", "--only",
+                            "groups,texts", "--fields", "text,group.label")["F1"]
+        self.assertIn("G002", data["groups"])
+        self.assertEqual(len(data["texts"]), 101)
+        self.assertEqual(data["texts"]["T101"]["text"], "外部文字99")
+
     def test_single_oversized_ev003_string_is_lossless(self):
         tip = '超长😀"引号"\n' * 625
         payload = html.escape(json.dumps(tip, ensure_ascii=False))

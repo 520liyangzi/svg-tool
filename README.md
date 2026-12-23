@@ -187,10 +187,14 @@ python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp a
 
 **RRU 波长可选。** 上例即使 SFP 只列出 BBP，仍会核对图中两个端口、BBP 的 1291 nm 和上下行链路。RRU 不在清单或波长为 null 时，跳过数值比对。若已确认绘图字段为空且 U-03 适用，仍需核对可见的 `"NULL"`。仅凭 SFP 缺少对端记录不能推定该字段为空。两端波长均已知时分别比对。连接器名称按可用波长和审核过的绘图规则判断，命中彩光命名规则时应完整显示“合分波器或连接器”。
 
-**先列清单再选图**　不带 `--pair` 或 `--port` 运行一次，清单以 P1、P2 表示端口，F1、F2 表示图。随后用首行的快照编号替换 TOKEN，按需选择下面一种继续方式。
+**未指定端口**　单图、单份光路输入、SFP 去重后只有一个明确支持 OTDR 的端口，且该端口无冲突、其他端口均明确不支持时，直接验图。报告标明唯一候选，不推断 RRU。多图、多候选或能力不明时仅列清单。
+
+**端口来源**　OPTPATH 的端口表、JSON 顶层 bbpInfo 和命令回显单独标示，MML 附行号。命令回显只作参考。自动选择时若表格或 JSON 与候选口不一致，仍检查端口和 SVG，暂不绑定探测结果。已指定目标时按约定共用一份光路探测。若确认唯一候选也能跨口使用本次探测，在原目录命令加 `--shared`，差异仍保留。
+
+**先列清单再选图**　用 `--inventory` 显式只列清单。P1、P2 表示端口，F1、F2 表示图。随后用首行的快照编号替换 TOKEN，按需选择下面一种继续方式。
 
 ```bash
-python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp a.txt --optpath b.txt
+python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp a.txt --optpath b.txt --inventory
 python -B skills/topology-verify/scripts/verify_case.py --resume TOKEN --pair P1 0-200-0-0 F1
 python -B skills/topology-verify/scripts/verify_case.py --resume TOKEN --port P1 F1
 python -B skills/topology-verify/scripts/verify_case.py --resume TOKEN --pair P1 P4 F1 --pair P2 P5 F2
@@ -198,7 +202,9 @@ python -B skills/topology-verify/scripts/verify_case.py --resume TOKEN --pair P1
 
 - `--pair` 依次指定 BBP、RRU 和可选图号。只提供 BBP 时用 `--port`，可以附图号。指定图号后只解析目标图。未指定时单图直接核对，多图按所选 BBP 唯一匹配。其他支持 OTDR 的端口不计缺图。
 - 选中的图共用一份探测结果，预期链路只推导一次。命令头不会限制范围，旧版 `--shared` 参数不会自动选中全部端口。每张图独立核对其端口和波长。
-- 清单与验图结果使用不同快照，保留 30 分钟，不保存原始回显。用清单编号继续不会重新解析 SFP。每页最多 3800 字节，用 `verify_case.py --page TOKEN 2` 翻页。补查 `verify_svg.py --details` 时使用**验图结果**编号。禁止缓存时加 `--no-cache`，后续需重新传入目录和范围。
+- 清单与验图结果使用不同快照，保留 30 分钟，不保存原始回显。用清单编号继续不会重新解析 SFP。每页最多 3800 字节，清单 INVENTORY 与结果 RESULT 都会给出 NEXT，单独用 `verify_case.py --page TOKEN 2` 翻页，不加 `--resume`。补查 `verify_svg.py --details` 时使用**验图结果**编号。禁止缓存时加 `--no-cache`，后续需重新传入目录和范围。
+
+- GENERIC 模式按根图层列出重复端点的组号、文字编号、可见状态与值。NORMAL 和 DETECTING 中重复的同一端点只计一次。层间冲突、同层多设备分别提示。此证据可用于核对 BBP 和 RRU，不能证明上下行方向。
 
 **可选的自定义解析器**　若工程下已有 `local/parse_sfp_mml.py`，安装时会单独复制为 `scripts/parse_sfp_mml_local.py` 并优先使用。旧版本安装的私有脚本也会保留。要恢复内置版，移走工程和安装目录中的这两个自定义文件即可。自定义脚本接收回显绝对路径，60 秒内将 UTF-8 JSON 写入标准输出，日志写到标准错误。工具不执行验图目录里的脚本。
 
@@ -229,10 +235,13 @@ python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN N01 N03 N
 
 ### 大事件和弹窗按字段分批补查
 
-`--only` 限定分类，`--fields` 限定字段。核对按钮动作无需取整份 `data`。弹窗优先查摘要中的 D 编号，`rows[].status` 只读每行的状态，`rows.0.status` 只查第一行。下面是两个独立的查询示例，编号请按实际摘要替换。
+先写 `--details TOKEN`，再列图内编号。`--only` 限定分类，`--fields` 限定字段。路径未知时换成 `--paths` 只取字段名。按钮的 `disable` 简写会返回实际存在的 `data.buttonDesc.disable` 或 `data.buttonDesc.buttonDesc.disable`。更多路径见[补查字段表](skills/topology-verify/references/svg-tool.md)。弹窗优先查摘要中的 D 编号，`rows[].status` 只读每行的状态，`rows.0.status` 只查第一行。遇到 `bad_data_info` 按告警中的 EV 反查 host 的宿主、祖先和子树标识，身份不明时保留未知。只查组内文字用 `G010 --only texts`，`G010 texts` 会追加全图文字。下面为独立示例，请按实际摘要替换编号。
 
 ```bash
-python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN EV003 --only events --fields owner,data.buttonDesc.action.type,data.buttonDesc.disable --max-bytes 3800
+python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN EV003 EV005 --only events --paths --max-bytes 3800
+python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN EV003 --only events --fields owner,data.buttonDesc.action.type,disable --max-bytes 3800
+python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN EV005 --only events --fields owner,host.semantic,host.source,host.ancestor,host.layer --max-bytes 3800
+python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN G010 --only texts --fields text,hidden,layer --max-bytes 3800
 python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN D01 D02 --only diagnostics --fields "direction,rows[].position,rows[].status" --max-bytes 3800
 ```
 

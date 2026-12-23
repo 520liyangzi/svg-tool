@@ -1,4 +1,4 @@
-"""Treat SFP entries as unassigned endpoints until the user chooses pairs."""
+"""Choose only an unambiguous single target or a user-specified scope."""
 from collections import Counter, defaultdict
 from typing import NamedTuple, Optional
 
@@ -39,6 +39,16 @@ def inventory(index, images):
     yield "SVG [编号,文件名]"
     for ref, path in images.items():
         yield dumps([ref, path.name])
+
+
+def single_target(index, images):
+    """Unknown capabilities or conflicting candidate rows cannot prove uniqueness."""
+    candidates = [key for key, row in index.items() if row["support"] is not False]
+    if len(images) == 1 and len(candidates) == 1:
+        key = candidates[0]
+        if index[key]["support"] is True and not index[key]["conflicts"]:
+            return Target(key, None, next(iter(images)))
+    return None
 
 
 def resolve_targets(index, images, pairs, port=None):
@@ -123,7 +133,7 @@ def compare_ports(index, records, targets):
         bbps[ref] = extract_port(record)
         if ref not in pinned:
             candidates[bbps[ref]["port"]].append(ref)
-    lines, pair_rows, drawings, matched = [], [], [], {}
+    lines, pair_rows, drawings, matched, layers = [], [], [], {}, []
     scoped = set()
     supported = unknown = 0
     for target in targets:
@@ -163,10 +173,13 @@ def compare_ports(index, records, targets):
                 left = _compare_side(bbps[item], "BBP", bbp, wave, errors)
                 peer = extract_port(record, "rru", require_wave=peer_wave is not None)
                 right = _compare_side(peer, "RRU", rru, peer_wave, errors)
+                for role, seen in (("BBP", bbps[item]), ("RRU", peer)):
+                    for layer in seen.get("layers", []):
+                        layers.append(dumps([item, role, *layer]))
             checks = Counter(c["code"] for c in record["tables"]["checks"].values())
             drawings.append(dumps([item, record["file"], record["mode"], left, right, errors, checks]))
     counts = (f"本次选择 {len(targets)} 个 BBP，支持 OTDR {supported} 个，能力待确认 {unknown} 个，"
-              f"范围内 SVG {len(drawings)} 张，唯一匹配 {len(matched)} 个")
+              f"范围内 SVG {len(drawings)} 张，唯一匹配 {len(matched)} 个（仅图号分配）")
     lines[:0] = [counts, "SFP [BBP,支持OTDR,波长(nm),图号,问题]"]
     lines.append("配对 [BBP,RRU,SFP波长对[BBP,RRU](nm),图号,问题]")
     lines.extend(pair_rows)
@@ -175,4 +188,7 @@ def compare_ports(index, records, targets):
         lines.append("SFP 未查询到的对端（仅已知端口）" + dumps(absent))
     lines.append("SVG [图号,文件,模式,BBP,RRU,问题,checks] 两端均为[图中端口,波长(nm),文字编号]")
     lines.extend(drawings)
+    if layers:
+        lines.append("分层 [图号,端点,层编号,层名,可见,组,端口,波长,文字,问题]")
+        lines.extend(layers)
     return lines, matched, scoped

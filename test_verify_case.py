@@ -84,6 +84,8 @@ class CaseTests(unittest.TestCase):
         self.assertIn('["0-0-1-1",true,"1331",["F2"],[]]', body)
         self.assertIn('["0-0-1-2",true,"1331",["F1"],[]]', body)
         self.assertIn("共用", body)
+        self.assertIn("属于所选 BBP 之一", body)
+        self.assertNotIn("与所选 BBP 不一致", body)
         self.assertIn('[F1] OTDR', body)
         self.assertIn('[F2] OTDR', body)
         self.assertIn('EV001[S1]', body)
@@ -170,7 +172,8 @@ class CaseTests(unittest.TestCase):
         self.assertIn('指定端口 0-0-1-2 → F2', result)
         self.assertIn('[F2] OTDR', result)
         self.assertNotIn('[F1] OTDR', result)
-        self.assertNotIn("0-0-1-1", result)
+        self.assertIn("命令回显第1行 0-0-1-1，与所选 BBP 不一致", result)
+        self.assertNotIn("0-0-1-1", result.split("SFP [", 1)[1])
         _, inventory = self.summary("--shared")
         self.assertIn("0-0-1-1", inventory)
         self.assertIn("0-64-1-2", inventory)
@@ -242,6 +245,111 @@ class CaseTests(unittest.TestCase):
                 self.assertIn("[F1] OTDR", result)
                 self.assertIn("[F2] OTDR", result)
                 self.assertEqual(result.count("Nodes fields="), 1)
+
+    def test_automatic_single_port_does_not_choose_peer_or_guess_ambiguous_ports(self):
+        self.draw("one.svg", 1)
+        self.ports((1, 1331, True), (1, 1331, True), (2, 1351, False))
+        _, body = self.summary()
+        self.assertIn("RESULT", body)
+        self.assertIn("自动选择", body)
+        self.assertIn("唯一候选 0-0-1-1 → F1", body)
+        self.assertIn('["0-0-1-1",null,["1331",null]', body)
+        self.assertIn("Nodes fields=", body)
+        token, menu = self.summary("--inventory")
+        self.assertIn("INVENTORY", menu)
+        self.assertNotIn("Nodes fields=", menu)
+        self.assertIn("清单不能补查", self.run_cli("--details", token, "EV001", details=True, expected=2))
+        for other in [(2, 1351, None), (2, 1351, True), (1, 1531, False), (1, 1531, True)]:
+            with self.subTest(other=other):
+                self.ports((1, 1331, True), other)
+                self.assertIn("INVENTORY", self.summary()[1])
+        self.ports((1, 1331, True))
+        self.draw("other.svg", 1)
+        self.assertIn("INVENTORY", self.summary()[1])
+
+    def test_table_mismatch_is_not_silently_bound_or_used_as_a_filter(self):
+        self.draw("one.svg", 1)
+        self.ports((1, 1331, True))
+        original = self.opt.read_text(encoding="utf-8")
+        self.opt.write_text("柜号  框号  槽号  端口号\n0  0  4  0\n(结果个数 = 1)\n" +
+                            original + "BBP 0-0-1-9\n", encoding="utf-8")
+        token, body = self.summary()
+        self.assertIn("表格第2行 0-0-4-0，与所选 BBP 不一致", body)
+        self.assertNotIn("0-0-1-9", body)
+        self.assertIn("端口冲突", body)
+        self.assertIn("未绑定", body)
+        self.assertNotIn("Nodes fields=", body)
+        self.assertIn("[F1] OTDR", body)
+        self.assertIn("T001", self.run_cli("--details", token, "N01", "--only", "texts",
+                                           "--fields", "text", details=True))
+        for args in (("--shared",), ("--port", "P1"), ("--pair", "P1", "P2")):
+            _, report = self.summary(*args)
+            self.assertIn("端口差异", report)
+            self.assertIn("共用本次探测", report)
+            self.assertEqual(report.count("Nodes fields="), 1)
+        self.opt.write_text(json.dumps(dict(bbpInfo="0-0-1-1", retCode=0, downlinkNodes=[])),
+                            encoding="utf-8")
+        _, report = self.summary("--optpath", self.opt.name)
+        self.assertIn("OPTPATH JSON 0-0-1-1，与所选 BBP 一致", report)
+        self.assertIn("downlinkNodes=[]", report)
+
+    def test_distinct_state_layers_have_separate_endpoint_evidence(self):
+        self.ports((1, 1331, True))
+        body = '<g class="bbp"><text>0-0-1</text><text>1</text><text>1331nm</text></g>'
+        body += '<g class="rru"><text>0-64-1-1 1271nm</text></g>'
+        xml = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">'
+        xml += f'<g class="otdr-detect NORMAL">{body}</g>'
+        xml += f'<g class="otdr-detect DETECTING" display="none">{body}</g></svg>'
+        (self.folder / "one.svg").write_text(xml, encoding="utf-8")
+        _, report = self.summary("--pair", "P1", "P2")
+        self.assertIn("[F1] GENERIC", report)
+        self.assertNotIn("多个 BBP", report)
+        self.assertIn('"otdr-detect NORMAL",true,["G003"],"0-0-1-1","1331",["T001","T002","T003"]', report)
+        self.assertIn('"otdr-detect DETECTING",false,["G007"],"0-64-1-1","1271",["T008"]', report)
+
+    def test_inventory_and_result_both_print_working_next_command(self):
+        self.scripts = install(self.root / "test agent" / "skills") / "scripts"
+        self.ports(*[(i, 1331, i == 1) for i in range(110)])
+        self.draw("a.svg", 1)
+        xml = '<svg xmlns="http://www.w3.org/2000/svg">' + "".join(
+            f'<text>文字编号{i}</text>' for i in range(300)) + '</svg>'
+        (self.folder / "a.svg").write_text(xml, encoding="utf-8")
+        for opts, mode in [(("--inventory",), "INVENTORY"), ((), "RESULT")]:
+            first = self.run_cli(self.folder, *opts)
+            token = first.split()[1]
+            self.assertIn(mode + " | NEXT", first)
+            self.assertIn(f" --page {token} 2", first)
+            self.assertIn(f'"{self.scripts / "verify_case.py"}"', first)
+            page2 = self.run_cli("--page", token, "2")
+            self.assertIn("PAGE 2/", page2)
+            self.assertIn(mode, page2)
+            # NEXT must work outside the installation, even with a nearly full page.
+            page = first
+            while " | NEXT " in page.splitlines()[2]:
+                hint = page.splitlines()[2].split(" | NEXT ", 1)[1]
+                script, arguments = hint.split('" --page ')
+                self.assertEqual(script, f'python -B "{self.scripts / "verify_case.py"}')
+                command = [sys.executable, "-B", script.split('"')[1], "--page", *arguments.split()]
+                env = dict(os.environ, TMPDIR=str(self.cache), TEMP=str(self.cache), TMP=str(self.cache))
+                raw = subprocess.check_output(command, cwd=self.root, env=env)
+                self.assertLessEqual(len(raw), 3800)
+                page = raw.decode()
+            self.assertRegex(page, r"PAGE (\d+)/\1\n")
+            self.assertIn("不带 --resume", self.run_cli("--page", token, "2", "--resume", token, expected=2))
+            if not opts:
+                _, result = self.collect(first)
+                self.assertIn("文字编号299", result)
+                self.assertNotIn("PARTIAL", result)
+
+    def test_long_optical_advice_is_not_replaced_by_a_preview(self):
+        self.ports((1, 1331, True))
+        self.draw("one.svg", 1)
+        advice = "检测⚡" * 1500
+        self.opt.write_text(json.dumps(dict(retCode=0, uplinkDiagnosis=[advice])), encoding="utf-8")
+        _, result = self.summary("--optpath", self.opt.name)
+        parts = [r.split(" ", 4)[4] for r in result.splitlines() if r.startswith("ROW ")]
+        self.assertEqual(json.loads("".join(parts)), advice)
+        self.assertNotIn("PARTIAL", result)
 
     def test_standalone_two_mml_one_script_call_across_pages(self):
         self.scripts = install(self.root / "独立 Agent" / "skills") / "scripts"
