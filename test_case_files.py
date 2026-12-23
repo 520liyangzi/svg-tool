@@ -46,6 +46,28 @@ class CaseFilesTests(unittest.TestCase):
         self.write("two.txt", "本次上行光路质量探测详细信息")
         self.assertEqual(discover(self.folder)["sfp"].name, "one.txt")
 
+    def test_baseline_selection_is_independent_of_explicit_mml_files(self):
+        sfp = self.write("one.txt", "DSP SFP;")
+        opt = self.write("two.txt", "DSP OPTPATHQUALITYDET;")
+        default = self.write("BASELINE.JSON", "{}")
+        self.assertEqual(discover(self.folder, sfp=sfp, optical=opt)["baseline"], default)
+        second = self.write("基线.json", "{}")
+        with self.assertRaisesRegex(ValueError, "--baseline"):
+            discover(self.folder)
+        self.assertEqual(discover(self.folder, baseline=second.name)["baseline"], second)
+        self.assertNotIn("baseline", discover(self.folder, no_baseline=True))
+        missing = discover(self.folder, baseline="missing.json")
+        self.assertIn("不存在", missing["baseline_issue"])
+        self.assertNotIn("baseline", missing)
+        with self.assertRaisesRegex(ValueError, "同一文件"):
+            discover(self.folder, sfp=sfp, optical=opt, baseline=sfp)
+
+    def test_baseline_must_not_stand_in_for_missing_measurement(self):
+        self.write("sfp.txt", "DSP SFP;")
+        self.write("other.json", '{"retCode":0,"LineInfo":[]}')
+        with self.assertRaisesRegex(ValueError, "OPTPATHQUALITYDET"):
+            discover(self.folder)
+
     def test_arbitrary_names_for_dynamic_information_and_parser_output(self):
         self.write("b.txt", "DSP OPTPATHQUALITYDET;")
         for name, value in (

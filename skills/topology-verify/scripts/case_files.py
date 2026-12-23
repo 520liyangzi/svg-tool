@@ -5,6 +5,7 @@ import re
 
 
 COMMANDS = {"sfp": "DSP SFP", "optical": "DSP OPTPATHQUALITYDET"}
+BASELINE_NAMES = {"baseline.json", "基线.json", "otdr_baseline.json"}
 DOCUMENT = re.compile(r"知识库|规则|说明|文档|示例|规范|readme|knowledge|rules?|example|"
                       r"(?:^|[^a-z])(?:kb|docs?|guide|manual)(?:$|[^a-z])", re.I)
 
@@ -30,6 +31,8 @@ def _identify(path):
             return "sfp"
         if not isinstance(data, dict):
             data = {}
+        if "LineInfo" in data:
+            return None
         optical = bool({"downlinkNodes", "uplinkNodes", "downlinkDiagnosis",
                         "uplinkDiagnosis"} & data.keys())
         sfp = isinstance(data.get("ports"), (list, dict)) or (
@@ -85,11 +88,20 @@ def _identify(path):
     return "reply" if reply else None
 
 
-def discover(folder, *, sfp=None, optical=None):
+def discover(folder, *, sfp=None, optical=None, baseline=None, no_baseline=False):
     """Resolve explicit inputs relative to the SVG folder, never second-guess their roles."""
-    found, replies, images = {}, [], []
+    found, replies, images, baselines = {}, [], [], []
+    baseline_issue = None
     try:
         directory = Path(folder).expanduser().resolve()
+        if baseline is not None:
+            if no_baseline:
+                raise ValueError("--baseline 和 --no-baseline 不能同时使用")
+            path = directory / Path(baseline).expanduser()
+            if not path.is_file() or path.is_symlink() or path.suffix.lower() == ".svg":
+                baseline_issue = f"指定的基线 JSON 不存在或不是有效输入文件（{path.name}）"
+            else:
+                baselines.append(path.resolve())
         for role, value in (("sfp", sfp), ("optical", optical)):
             if value is None:
                 continue
@@ -107,7 +119,12 @@ def discover(folder, *, sfp=None, optical=None):
             ext = path.suffix.lower()
             if ext == ".svg":
                 images.append(path)
-            elif len(explicit) == 2 or path in found.values():
+            elif path in found.values() or path in baselines:
+                continue
+            elif path.name.casefold() in BASELINE_NAMES:
+                if baseline is None and not no_baseline:
+                    baselines.append(path)
+            elif len(explicit) == 2:
                 continue
             elif ext in (".txt", ".mml", ".log", ".json") and not DOCUMENT.search(path.stem):
                 role = _identify(path)
@@ -129,4 +146,12 @@ def discover(folder, *, sfp=None, optical=None):
     elif missing:
         labels = "、".join(COMMANDS[key] for key in missing)
         raise ValueError(f"缺少或无法唯一识别 {labels} 输入")
-    return dict(sfp=found["sfp"], optical=found["optical"], images=images)
+    if len(baselines) > 1:
+        raise ValueError("找到多份基线，请用 --baseline 指定本次文件或 --no-baseline 按无基线验证")
+    if baselines:
+        if any(baselines[0].samefile(p) for p in found.values()):
+            raise ValueError("基线与 DSP 回显不能指定同一文件")
+        found["baseline"] = baselines[0]
+    if baseline_issue:
+        found["baseline_issue"] = baseline_issue
+    return dict(found, images=images)

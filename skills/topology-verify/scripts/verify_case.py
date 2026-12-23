@@ -6,6 +6,7 @@ import re
 import sys
 
 from case_files import discover
+from otdr_baseline_chain import read_report as read_baseline
 from parse_opt_path_mml import NODE_FIELDS, parse
 from optpath_ports import extract_ports
 from port_scope import compare_ports, index_ports, inventory, resolve_targets, selected_images, single_target
@@ -27,6 +28,25 @@ def optical_lines(facts, issues):
                 yield dumps([row.get(f) for f in NODE_FIELDS] if key.endswith("Nodes") else row)
     if issues:
         yield "解析提示 " + dumps(issues)
+
+
+def baseline_lines(path, issue=None):
+    """One shared input per run. Keep long chains in independently readable JSON rows."""
+    if issue:
+        yield "BASELINE " + dumps(dict(hasBaseline=None, chain=None, reason=issue))
+        return
+    if not path:
+        yield "BASELINE " + dumps(dict(hasBaseline=False, chain=[], reason="本次未使用基线"))
+        return
+    report = read_baseline(path)
+    report["file"] = Path(path).name
+    chain = report["chain"]
+    size = 32
+    if not chain or len(chain) <= size:
+        yield "BASELINE " + dumps(report)
+        return
+    for start in range(0, len(chain), size):
+        yield "BASELINE " + dumps(dict(report, start=start, total=len(chain), chain=chain[start:start+size]))
 
 
 def drawing_lines(refs, records, summaries):
@@ -79,7 +99,8 @@ def port_sources(text, targets):
     return lines, conflict
 
 
-def build_report(optical, images, index, targets, *, automatic=False, shared=False):
+def build_report(optical, images, index, targets, *, automatic=False, shared=False,
+                 baseline=None, baseline_issue=None):
     selected = selected_images(images, targets)
     text = optical.read_text(encoding="utf-8-sig")
     issues = {}
@@ -116,6 +137,7 @@ def build_report(optical, images, index, targets, *, automatic=False, shared=Fal
         how = "已指定 --shared" if shared else "按用户指定范围"
         reason = f"端口差异，{how}共用本次探测，不证明同端口。{reason}"
     lines.insert(2 + len(sources), f"OPTPATHQUALITYDET {reason} → " + (",".join(refs) or "未绑定，不套用链路"))
+    lines.extend(baseline_lines(baseline, baseline_issue))
     if refs:
         lines.extend(optical_lines(facts, issues))
         lines.append('按规则核对名称。RRU 波长未知时跳过数值比对。图中 "NULL" 是可见文字，按适用规则另核对。')
@@ -145,7 +167,7 @@ def paginate(lines):
     # Reserve the absolute script path so NEXT works from the caller's directory.
     budget = MAX_SUMMARY - 180 - min(len(str(Path(__file__).resolve()).encode()), 1800)
     for line in page_rows(lines, budget - 270):
-        if line.startswith("MUX {"):
+        if line.startswith(("MUX {", "BASELINE {")):
             context = ""
         elif line.startswith(("SFP [", "配对 [", "SVG [", "分层 [", "[F")) or line in (
                 "downlinkNodes", "uplinkNodes", "downlinkDiagnosis", "uplinkDiagnosis"):
@@ -175,25 +197,29 @@ def render_page(token, case, number):
     return header + body
 
 
-def prepare(folder, *, sfp=None, optical=None):
+def prepare(folder, *, sfp=None, optical=None, baseline=None, no_baseline=False):
     directory = Path(folder).expanduser().resolve()
     version = stamp(directory)
-    files = discover(directory, sfp=sfp, optical=optical)
+    files = discover(directory, sfp=sfp, optical=optical, baseline=baseline, no_baseline=no_baseline)
     sources = [files["sfp"], files["optical"], *files["images"]]
+    if "baseline" in files:
+        sources.append(files["baseline"])
     inputs = {str(directory): version, **{str(p): stamp(p) for p in sources}}
     # No optical rows, diagram content or endpoint roles enter this first step.
     return dict(inputs=inputs, ports=read_sfp(files["sfp"]), optical=str(files["optical"]),
+                baseline=str(files["baseline"]) if "baseline" in files else None,
+                baseline_issue=files.get("baseline_issue"),
                 images={f"F{i}": str(path) for i, path in enumerate(files["images"], 1)})
 
 
-def verify(folder, *, sfp=None, optical=None, resume=None, pairs=(), port=None, cache=True,
-           inventory_only=False, shared=False):
+def verify(folder, *, sfp=None, optical=None, baseline=None, no_baseline=False, resume=None,
+           pairs=(), port=None, cache=True, inventory_only=False, shared=False):
     if resume:
         case = load_snapshot(resume, include_case=True).get("case", {})
         if "ports" not in case:
             raise ValueError("请用端口清单的编号继续，不能使用验图结果编号")
     else:
-        case = prepare(folder, sfp=sfp, optical=optical)
+        case = prepare(folder, sfp=sfp, optical=optical, baseline=baseline, no_baseline=no_baseline)
     index = index_ports(case["ports"])
     images = {ref: Path(path) for ref, path in case["images"].items()}
     targets = resolve_targets(index, images, pairs, port)
@@ -202,11 +228,16 @@ def verify(folder, *, sfp=None, optical=None, resume=None, pairs=(), port=None, 
         targets = [candidate]
     if targets:
         lines, records = build_report(Path(case["optical"]), images, index, targets,
-                                      automatic=bool(candidate), shared=shared)
+                                      automatic=bool(candidate), shared=shared, baseline=case.get("baseline"),
+                                      baseline_issue=case.get("baseline_issue"))
         # Only the scoped result, not all SFP rows, belongs in the evidence snapshot.
         case = {"inputs": case["inputs"]}
     else:
         lines, records = list(inventory(index, images)), {}
+        if case.get("baseline"):
+            lines.append("基线文件 " + dumps(Path(case["baseline"]).name) + "（选口后解析）")
+        elif case.get("baseline_issue"):
+            lines.append("基线待确认 " + dumps(case["baseline_issue"]))
     if any(stamp(Path(path)) != v for path, v in case["inputs"].items()):
         raise ValueError("读取期间目录输入发生变化，请重新验图")
     if not cache:
@@ -217,12 +248,15 @@ def verify(folder, *, sfp=None, optical=None, resume=None, pairs=(), port=None, 
 
 
 def main():
-    p = argparse.ArgumentParser(description="按指定端口验图并选择 MUX。先选口用 --inventory，单图唯一支持口默认自动验图",
+    p = argparse.ArgumentParser(description="按端口验图，解析可选的基线链路并选择 MUX。先选口用 --inventory，单图唯一支持口默认自动验图",
                                 epilog="翻页只用 --page TOKEN 2。按清单选图用 --resume TOKEN --port P1 F1")
     p.add_argument("folder", nargs="?", type=Path)
     p.add_argument("--sfp", type=Path, help="用户指定的 DSP SFP 文件，支持相对验图目录的路径")
     p.add_argument("--optpath", "--optical", dest="optical", type=Path,
                    help="用户指定的 DSP OPTPATHQUALITYDET 文件，支持相对验图目录的路径")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--baseline", type=Path, help="本次共用的基线 JSON，默认识别 baseline.json、基线.json 或 otdr_baseline.json")
+    source.add_argument("--no-baseline", action="store_true", help="忽略目录中的基线，按无基线验证")
     p.add_argument("--resume", metavar="TOKEN", help="复用已确认范围所依据的端口清单")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--inventory", dest="inventory_only", action="store_true", help="只列清单，不自动验图")
@@ -233,7 +267,7 @@ def main():
     p.add_argument("--shared", action="store_true", help="允许唯一候选与不同端口共用本次探测，不扩大范围")
     p.add_argument("--no-cache", action="store_true", help="仅返回首轮节选，不写临时快照")
     args = p.parse_args()
-    if (args.sfp or args.optical) and (args.page or args.resume):
+    if (args.sfp or args.optical or args.baseline or args.no_baseline) and (args.page or args.resume):
         p.error("请在首次传入目录时指定文件，翻页和继续验图会复用原文件")
     if args.page:
         if args.folder or args.no_cache or args.resume or args.shared:
@@ -249,6 +283,7 @@ def main():
             print(render_page(token, snapshot.get("case", {}), int(n)))
         else:
             print(verify(args.folder, sfp=args.sfp, optical=args.optical, resume=args.resume,
+                         baseline=args.baseline, no_baseline=args.no_baseline,
                          pairs=args.pair, port=args.port, cache=not args.no_cache,
                          inventory_only=args.inventory_only, shared=args.shared))
     except (OSError, ValueError, RuntimeError, OverflowError) as exc:

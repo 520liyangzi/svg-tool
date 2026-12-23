@@ -158,9 +158,9 @@ python -B skills/topology-verify/scripts/review_plan.py --kb "D:\OTDR\rules.md" 
 
 ### OTDR 多端口目录验收
 
-给 CodeAgent 一个目录，放一份 DSP SFP、一份 DSP OPTPATHQUALITYDET 和本次要验的 SVG。指定端口后可直接验图。只给文件时，AI 先展示 DSP SFP 的端口、波长和图号，再请你选择要验证的 BBP 和 RRU。可只选 BBP，也可一次给多组配对。
+给 CodeAgent 一个目录，放一份 DSP SFP、一份 DSP OPTPATHQUALITYDET 和本次要验的 SVG。有基线时再放一份基线 JSON。指定端口后可直接验图。只给文件时，AI 先展示 DSP SFP 的端口、波长和图号，再请你选择要验证的 BBP 和 RRU。可只选 BBP，也可一次给多组配对。
 
-> 请验证 D:\OTDR\case01。a.txt 是 DSP SFP，b.txt 是 DSP OPTPATHQUALITYDET。只验 BBP 0-0-4-0 对应 RRU 0-200-0-0 的这张图，按知识库核对。
+> 请验证 D:\OTDR\case01。a.txt 是 DSP SFP，b.txt 是 DSP OPTPATHQUALITYDET。line.json 是基线。只验 BBP 0-0-4-0 对应 RRU 0-200-0-0 的这张图，按知识库核对。
 
 **DSP SFP 解析器已内置**　运行 `python install_skill.py` 即可安装或更新。目录验图自动调用 [parse_sfp_mml.py](skills/topology-verify/scripts/parse_sfp_mml.py)，无需先导出 JSON。单独解析可在工程根目录运行以下任一命令。
 
@@ -179,10 +179,27 @@ python skills/topology-verify/scripts/parse_sfp_mml.py a.txt --compact -o sfp.js
 
 可以用脚本输出的数组替代原始 SFP 回显。兼容原有 `ports` 列表、`port` / `wavelength` 字段及明确标有端口、波长和 OTDR 能力的简表。这些输入中的波长已经是 nm，直接使用。光路探测回显及 JSON 文件使用 UTF-8。
 
-**直接验图**　用户指定的两份文件会直接使用，目录可以留有其他日志和 JSON。相对路径以验图目录为准，也支持绝对路径。只对未指定的输入自动识别。
+**直接验图**　用户指定的文件会直接使用，目录可以留有其他日志和 JSON。相对路径以验图目录为准，也支持绝对路径。只对未指定的输入自动识别。
 
 ```bash
-python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp a.txt --optpath b.txt --pair 0-0-4-0 0-200-0-0
+python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp a.txt --optpath b.txt --baseline line.json --pair 0-0-4-0 0-200-0-0
+```
+
+**基线可选。** 基线文件为 UTF-8 JSON 对象，根字段 `LineInfo` 是线缆数组。把文件命名为 `baseline.json`、`基线.json` 或 `otdr_baseline.json` 可省略 `--baseline`。使用其他名称或有多个候选时，首次执行目录命令（包括 `--inventory`）用 `--baseline` 指定文件。用 `--no-baseline` 可忽略已有基线。选口后按清单快照继续，自动调用 [otdr_baseline_chain.py](skills/topology-verify/scripts/otdr_baseline_chain.py)。多张图共用这一份基线，不同基线分批验。
+
+| 输入 | `BASELINE.hasBaseline` | 核对方式 |
+| --- | --- | --- |
+| 能拼出 BBP 到 RRU 的链路 | `true` | 按有基线规则使用 `chain` 的节点、光纤长度和顺序 |
+| 未提供、明确忽略或 `LineInfo=[]` | `false` | 按无基线规则核对 |
+| 指定文件缺失、JSON 损坏、缺少首段、断链等 | `null` | 显示原因，仅将依赖基线的规则列待确认 |
+
+基线链路不覆盖本次探测结果。基线里的 MUX 节点和各图按波长选出的合分波器组分别核对。脚本按 MUX ID 串联最多三段，未按 Java 的 BBP 和 RRU 板位条件筛选。存在多个候选时按原顺序取第一条并提示。缺失长度默认填 0，第三段按原逻辑落到 RRU。遇到长度缺失或第三段终止值异常时，提示相应判断待确认。长链按从 0 开始的 `start` 顺序合并，合计应等于 `total`。
+
+如需单查基线，默认输出交错链路数组，`--report` 输出含状态和提示的 JSON。省略文件时可从标准输入读取。
+
+```bash
+python -B skills/topology-verify/scripts/otdr_baseline_chain.py "D:\OTDR\case01\line.json" --pretty
+python -B skills/topology-verify/scripts/otdr_baseline_chain.py "D:\OTDR\case01\line.json" --report
 ```
 
 **RRU 波长可选。** 上例即使 SFP 只列出 BBP，仍会核对图中两个端口、BBP 的 1291 nm 和上下行链路。RRU 不在清单或波长为 null 时，跳过数值比对。若已确认绘图字段为空且 U-03 适用，仍需核对可见的 `"NULL"`。仅凭 SFP 缺少对端记录不能推定该字段为空。两端波长均已知时分别比对。连接器名称按可用波长和审核过的绘图规则判断，命中彩光命名规则时应完整显示“合分波器或连接器”。
@@ -239,7 +256,7 @@ python -B skills/topology-verify/scripts/parse_opt_path_mml.py examples/verify/o
 python -B skills/topology-verify/scripts/verify_svg.py examples/verify/otdr/actual.svg
 ```
 
-1. 业务侧只接收本次五字段 JSON。普通模式和 `--verify` 仅排版不同。`--check` 将缺失的节点表或解析失败原因单独写到标准错误。六列之间支持连续空白和制表符，空格被压缩时只兼容能明确拆成六列的中文行。保留节点原序和损耗、反射率的字符串精度。`retCode=0` 只说明命令成功。
+1. 探测结果只使用本次五字段 JSON。普通模式和 `--verify` 仅排版不同。`--check` 将缺失的节点表或解析失败原因单独写到标准错误。六列之间支持连续空白和制表符，空格被压缩时只兼容能明确拆成六列的中文行。保留节点原序和损耗、反射率的字符串精度。`retCode=0` 只说明命令成功。
    - 上下行节点表各自校验。结果个数匹配明细行数或不同 `nodeNumber` 的个数即可。例如 12 行含 9 个不同编号，声明 12 或 9 均保留全部 12 行。两者都不匹配时该表返回 `null`。
    - 诊断段按建议条数精确校验。字段归属由段标题决定，正文提及另一方向不能单独证明错位。缺段、缺计数或计数不符返回 `null`，明确 0 条返回 `[]`。
 2. 结合[示例规则](examples/verify/otdr/rules.md)推导预期。验证器只提取实际图的结构和事件，分排和共用图线均按 BBP 到 RRU 展示。弹窗中的测量位置沿发端累计，不能反推预期。图元缺标时，仅在本次输入里存在唯一匹配的已标模板时显示推定名称。多个图层不强行拼接。布局不支持时复用同一份解析结果，输出通用批量表。

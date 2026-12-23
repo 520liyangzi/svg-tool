@@ -12,6 +12,8 @@
 
 用户指定回显文件时，直接运行 `python -B skills/topology-verify/scripts/verify_case.py "<目录>" --sfp "<SFP 文件>" --optpath "<光路探测文件>"`，不要再猜文件类型。未指定的输入可省略对应参数，交给脚本自动识别。命令已内置中英文 DSP SFP 解析。仅从结果清单取端口、OTDR 能力和波长（nm），不重复换算。
 
+- 有基线 JSON 时，首次目录命令加 `--baseline "<文件>"`。默认识别 `baseline.json`、`基线.json` 或 `otdr_baseline.json`。明确无基线时加 `--no-baseline`。选口后结果中的 `BASELINE` 只解析一次，长链按 `start` 拼到 `total`。一批图共用一份基线，不同基线分批验。单图独立模式可运行 `python -B skills/topology-verify/scripts/otdr_baseline_chain.py "<文件>" --report`。
+- 根据 `hasBaseline` 选择有基线或无基线的已审规则。null 时仅相关判断待确认，列明原因。并行组共享状态和必要的 `chain[i].type`、`length`、提示。`baselineLines` 可定位基线章节，按条款归属分派。基线中的 MUX 节点与按波长得出的 `hasMux` 独立。禁止根据其中一项补另一项。
 - 用户已给配对就在首次命令追加 `--pair 0-0-4-0 0-200-0-0`，多对可重复该参数。只给 BBP 时用 `--port 0-0-4-0`。两种参数都可以追加图号。
 - 未指定验图端口时首次加 `--inventory`，展示 SFP 端口和图号，一次询问选哪张图、哪个 BBP 和 RRU。可只选 BBP，不猜对端。只要清单时不提问。用户要求自动选唯一支持口时可省略 `--inventory`。用户随后指定时用 `verify_case.py --resume TOKEN --pair P1 0-200-0-0 F1` 继续。RRU 可直接用清单以外的完整地址。
 - 选口后脚本按目标输出 `MUX` 行。主任务把每张图对应的行交给并行组。按 `hasMux` 的 true / false 进入有 / 无 MUX 的已审规则，null 仅标明依赖项待确认。保留型号、三对波长和来源。`source=WAVE_LENGTH_MAP` 的 `matchRruNm` 是单端补值，只用于选组，不得覆盖实测值或作为 RRU 标签。不从 SVG 反推 MUX，不按共用链路复制 MUX。
@@ -19,7 +21,7 @@
 - GENERIC 依据分层组号、文字与图标核对 B/U，不猜上下行。坏事件按 C → EV → owner 及 host 字段定位，不能按坐标猜测。
 - RRU 无记录或波长为空时仍核对已知端口、BBP 波长与链路，跳过 RRU 波长数值比对。若 U-03 适用且已确认绘图字段为空，还需核对可见的 `NULL`。两端波长都有时分别核对。只验选定的图，共用一份探测结果，预期链路只推导一次。依据可用波长和已审核规则分别核对连接器名称。
 
-单独提供 DSP OPTPATHQUALITYDET 时，把文件路径直接交给脚本。业务事实只取本次解析 JSON 的 retCode、downlinkNodes、uplinkNodes、downlinkDiagnosis 和 uplinkDiagnosis，禁止从实图补预期。先按规则推导链路，再用 verify_svg.py 的摘要核对。仅在有差异或规则缺证据时合并编号，使用同一快照补查。验收默认不查 Java，只有复杂坐标且已获许可时可以查看对应计算方法。
+单独提供 DSP OPTPATHQUALITYDET 时，把文件路径直接交给脚本。本次探测事实只取解析 JSON 的 retCode、downlinkNodes、uplinkNodes、downlinkDiagnosis 和 uplinkDiagnosis，禁止从实图补预期。先按规则推导链路，再用 verify_svg.py 的摘要核对。仅在有差异或规则缺证据时合并编号，使用同一快照补查。验收默认不查 Java，只有复杂坐标且已获许可时可以查看对应计算方法。
 
 补查用 `--details TOKEN` 接验图结果编号，再接图内编号。指定 `--only`、`--fields` 和 `--max-bytes 3800`。路径不明用 `--paths` 替代 `--fields`，见[字段表](skills/topology-verify/references/svg-tool.md)。查组内文字用 `G010 --only texts`，不追加全图分类。只查需要核对的具体字段，禁止拉整条事件的 data 或整个弹窗。例子中只核对诊断表的位置和状态。
 

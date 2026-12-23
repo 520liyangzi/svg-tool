@@ -14,11 +14,12 @@ CHAPTERS = {
 GROUPS = {"layout": (1, 4, 11), "elements": (5, 6, 9), "devices": (3, 7, 8), "events": (10,)}
 HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+)")
 NUMBER = re.compile(r"^(?:第\s*(\d+)\s*章|(\d+)(?!\d|[.．]\d)(?=[ .．:：、)）\t]|$))")
+BASELINE = re.compile(r"基线|baseline|^第\s*十四\s*章", re.I)
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
 def chapter_ranges(text):
-    """Find numbered Markdown chapters. Ambiguous/missing chapters need manual lookup."""
+    """Locate numbered chapters and candidate baseline sections without judging applicability."""
     lines = text.splitlines()
     headings = []
     fence = None
@@ -33,21 +34,30 @@ def chapter_ranges(text):
             continue
         h = HEADING.match(line)
         if h:
-            m = NUMBER.match(h[2].strip("* \t"))
-            headings.append((n, len(h[1]), int(m[1] or m[2]) if m else None))
+            title = h[2].strip("* \t")
+            m = NUMBER.match(title)
+            chapter = int(m[1] or m[2]) if m else None
+            headings.append((n, len(h[1]), chapter, chapter == 14 or bool(BASELINE.search(title))))
     spans = {}
+    baseline_lines = []
     # Non-numbered headings at the same level are boundaries too.
-    for i, (start, level, chapter) in enumerate(headings):
-        if chapter not in CHAPTERS:
+    for i, (start, level, chapter, baseline) in enumerate(headings):
+        # A matching parent section already includes all its child headings.
+        if baseline_lines and start <= baseline_lines[-1][1]:
+            baseline = False
+        if chapter not in CHAPTERS and not baseline:
             continue
-        end = next((n-1 for n, depth, _ in headings[i+1:] if depth <= level), len(lines))
-        spans[chapter] = None if chapter in spans else [start, end]
+        end = next((n-1 for n, depth, _, _ in headings[i+1:] if depth <= level), len(lines))
+        if baseline:
+            baseline_lines.append([start, end])
+        if chapter in CHAPTERS:
+            spans[chapter] = None if chapter in spans else [start, end]
     # Do not route a whole document or a nested second chapter as one rule group.
     for n, span in list(spans.items()):
         if span and any(span[0] < line <= span[1] and chapter is not None
-                        for line, _, chapter in headings):
+                        for line, _, chapter, _ in headings):
             spans[n] = None
-    return spans
+    return spans, baseline_lines
 
 
 def plan(slots, kb=None):
@@ -68,8 +78,9 @@ def plan(slots, kb=None):
         manifest[group] = {str(n): f"{CHAPTERS[n][0]}-01~{CHAPTERS[n][1]:02}" for n in chapters}
     result = dict(owners=manifest, once="shared", subagents=agents, coordinator=main)
     if kb is not None:
-        spans = chapter_ranges(kb)
+        spans, baseline_lines = chapter_ranges(kb)
         result["lines"] = {str(n): spans.get(n) for n in CHAPTERS}
+        result["baselineLines"] = baseline_lines
     return result
 
 

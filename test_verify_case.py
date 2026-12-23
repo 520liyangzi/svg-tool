@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from install_skill import BASE, NAME, install
+from test_baseline_chain import line as baseline_line
 
 
 SCRIPTS = BASE / "skills" / NAME / "scripts"
@@ -78,6 +79,81 @@ class CaseTests(unittest.TestCase):
     @staticmethod
     def mux_rows(report):
         return [json.loads(line[4:]) for line in report.splitlines() if line.startswith("MUX ")]
+
+    @staticmethod
+    def baseline_rows(report):
+        return [json.loads(line[9:]) for line in report.splitlines() if line.startswith("BASELINE ")]
+
+    def test_installed_baseline_survives_selection_and_invalidates_stale_evidence(self):
+        self.scripts = install(self.root / "test agent" / "skills") / "scripts"
+        self.draw("a.svg", 1)
+        self.ports((1, 1311, True))  # 1311/1271 does not match a wavelength group.
+        path = self.root / "other filename.json"
+        path.write_text(json.dumps({"LineInfo": [baseline_line(255, 7, 10, 11),
+                                                  baseline_line(7, 255, 9)], "unused": "PRIVATE"}))
+        menu, listing = self.summary("--inventory", "--baseline", path)
+        self.assertIn(path.name, listing)
+        self.assertFalse(self.baseline_rows(listing))
+        args = ("--resume", menu, "--pair", "0-0-1-1", "0-64-1-1", "F1")
+        token, body = self.collect(self.run_cli(*args))
+        row, = self.baseline_rows(body)
+        self.assertIs(row["hasBaseline"], True)
+        self.assertEqual([n["type"] for n in row["chain"]],
+                         ["BBP", "FIBER", "CONNECTOR", "FIBER", "MUX", "FIBER", "RRU"])
+        self.assertIs(self.mux_rows(body)[0]["hasMux"], False)
+        self.assertIn("downlinkNodes", body)
+        for snapshot in self.cache.glob("*.json"):
+            self.assertNotIn("PRIVATE", snapshot.read_text(encoding="utf-8"))
+        self.assertIn("首次", self.run_cli(*args, "--no-baseline", expected=2))
+        path.write_text("{}")
+        self.assertIn("已变化", self.run_cli(*args, expected=2))
+        self.assertIn("已变化", self.run_cli("--page", token, "1", expected=2))
+        self.assertIn("已变化", self.run_cli("--details", token, "F1:N01", details=True, expected=2))
+
+    def test_baseline_absent_disabled_empty_or_invalid(self):
+        self.draw("a.svg", 1)
+        self.ports((1, 1331, True))
+        path = self.folder / "基线.json"
+        for raw, args, expected in ((None, (), False), ('{"LineInfo":[]}', (), False),
+                                    ('{"PRIVATE":', (), None), ('{}', ("--no-baseline",), False)):
+            if raw is not None:
+                path.write_text(raw)
+            _, body = self.summary(*args)
+            row, = self.baseline_rows(body)
+            self.assertIs(row["hasBaseline"], expected)
+            self.assertEqual(row["chain"], None if expected is None else [])
+            self.assertTrue(row["reason"])
+            self.assertIs(self.mux_rows(body)[0]["hasMux"], True)
+            self.assertIn("[F1] OTDR", body)
+
+    def test_missing_explicit_baseline_never_falls_back_to_default_or_no_baseline(self):
+        self.draw("a.svg", 1)
+        (self.folder / "baseline.json").write_text('{"LineInfo":[]}')
+        menu, listing = self.summary("--inventory", "--baseline", "missing.json")
+        self.assertIn("missing.json", listing)
+        _, body = self.collect(self.run_cli("--resume", menu, "--port", "P1", "F1"))
+        row, = self.baseline_rows(body)
+        self.assertIsNone(row["hasBaseline"])
+        self.assertIn("missing.json", row["reason"])
+        self.assertIn("[F1] OTDR", body)
+        self.assertIn("downlinkNodes", body)
+
+    def test_long_baseline_once_for_multiple_figures(self):
+        self.draw("a.svg", 1)
+        self.draw("b.svg", 2)
+        (self.folder / "baseline.json").write_text(json.dumps({
+            "LineInfo": [baseline_line(255, 255, *range(101))]}))
+        _, body = self.summary("--sfp", self.sfp.name, "--optpath", self.opt.name, *pairs(1, 2))
+        chain = []
+        for row in self.baseline_rows(body):
+            self.assertEqual(row["start"], len(chain))
+            self.assertEqual(row["total"], 203)
+            chain.extend(row["chain"])
+        self.assertEqual(len(chain), 203)
+        self.assertEqual([n["length"] for n in chain if n["type"] == "FIBER"], list(range(101)))
+        self.assertEqual(body.count("Nodes fields="), 1)
+        self.assertEqual(len(self.mux_rows(body)), 2)
+        self.assertIn("[F2] OTDR", body)
 
     def test_installed_mux_uses_selected_sfp_pair_and_reuses_inventory(self):
         self.scripts = install(self.root / "test agent" / "skills") / "scripts"

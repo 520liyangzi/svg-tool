@@ -28,6 +28,7 @@ class ReviewPlanTests(unittest.TestCase):
         for slots in (0, 1, 2, 3, 4, 8):
             with self.subTest(slots=slots):
                 result = plan(slots)
+                self.assertNotIn("baselineLines", result)
                 self.assertEqual(result["owners"], OWNERS)
                 self.assertEqual(result["once"], "shared")
                 expected = [["layout", "events"]] if slots == 1 else all_workers[:slots]
@@ -61,7 +62,25 @@ class ReviewPlanTests(unittest.TestCase):
                     self.assertNotIn(b"PRIVATE", proc.stdout + proc.stderr)
                     result = json.loads(proc.stdout)
                     self.assertEqual(result["lines"], expected)
+                    self.assertEqual(result["baselineLines"], [[15, 15]])
                     self.assertEqual(result["coordinator"], ["events"])
+
+    def test_baseline_sections_include_children_once_and_keep_rule_ownership(self):
+        plan = runpy.run_path(str(ENTRY))["plan"]
+        kb = ("# OTDR\n## 1. 通用\n### 无基线绘制\nPRIVATE\n"
+              "#### 有基线例外\n### 其他\n## 第 14 章 绘图\nPRIVATE\n"
+              "### Baseline\n## 附录\n### BASELINE 绘制\nPRIVATE\n")
+        result = plan(4, kb)
+        self.assertEqual(result["baselineLines"], [[3, 5], [7, 9], [11, 12]])
+        self.assertEqual(result["lines"]["1"], [2, 6])
+        self.assertEqual(result["owners"], OWNERS)
+        self.assertNotIn("PRIVATE", json.dumps(result))
+
+    def test_baseline_requires_a_heading_outside_code(self):
+        plan = runpy.run_path(str(ENTRY))["plan"]
+        kb = ("# OTDR\n正文提及基线 baseline\n```md\n## 14. 绘图\n```\n"
+              "~~~\n## 基线\n~~~\n    ## Baseline\n## 140. 其他\n")
+        self.assertEqual(plan(1, kb)["baselineLines"], [])
 
 
 if __name__ == "__main__":
