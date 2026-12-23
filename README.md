@@ -140,7 +140,7 @@ Windows 默认安装到 `%USERPROFILE%\.agents\skills\topology-verify`，其他�
 
 给 CodeAgent 一个目录。它会先列出端口和文件，询问本次要验的 BBP、对应 RRU、目标图和波长对规则。
 
-> 请用 topology-verify 验证 D:\OTDR\case01，先列端口让我选，按我的配对和知识库验图。
+> 请验证 D:\OTDR\case01。a.txt 是 DSP SFP，b.txt 是 DSP OPTPATHQUALITYDET。先列端口让我选，按我的配对和知识库验图。
 
 **首次接入 DSP SFP**　把自己的单文件 Python 解析器存为工程下的 `local/parse_sfp_mml.py`，再执行 `python install_skill.py`。该目录已被 Git 忽略。脚本收到一个 UTF-8 回显文件的绝对路径，60 秒内将 JSON 写入标准输出，日志写到标准错误。工具只调用已安装的脚本或工程本地脚本，不执行验图目录里的代码。下面是一种可用的输出。
 
@@ -154,10 +154,10 @@ Windows 默认安装到 `%USERPROFILE%\.agents\skills\topology-verify`，其他�
 
 也可输出数组，或将端口拆成 CN、SRN、SN、PN 四列。支持标记不明时保留待确认，不根据波长猜测。没有本地脚本时仅尝试带明确端口、波长、支持标记列的简单回显表。
 
-**每次验图**　在同一目录放一份 `sfp.txt`、一份 `optpath.txt` 和若干 `.svg`，无需给图排序或按端口改名。识别本层的 UTF-8 .txt、.mml、.log 和 .json，优先按命令和表头识别。已有解析结果时可用 `sfp.json` 或 `optpath.json` 分别替换对应回显，同一类只留一份。也可以在工程根目录直接运行。
+**每次验图**　告诉 AI 哪份文件是 DSP SFP、哪份是 DSP OPTPATHQUALITYDET。两份文件都指定后，工具直接使用这两份输入，不再对文件类型做猜测。目录里可以保留其他回显、日志和 JSON。相对路径以验图目录为基准，也支持绝对路径。每份输入可以使用 UTF-8 回显或已有解析结果 JSON。只提供目录时仍可自动识别。
 
 ```bash
-python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01"
+python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp "a.txt" --optpath "b.txt"
 ```
 
 清单用 P1、P2 等标识端口，用 F1、F2 等标识图。DSP SFP 本身无法说明角色和配对。可直接回答“只验 P1 → P4 的 F1，波长对规则按知识库”。一张图、一对端口时可以省略图号。5 个口支持探测，只验其中一个时只核对该图。其余 4 个不会报缺图，也不用说明其余端口关系。

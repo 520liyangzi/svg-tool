@@ -1,6 +1,6 @@
 # 供内网 CodeAgent 使用
 
-按审核过的规则验收时，直接遵循 [topology-verify](skills/topology-verify/SKILL.md)。用户提供 OTDR 目录时先用 `python -B skills/topology-verify/scripts/verify_case.py "<目录>"` 列出端口清单。向用户询问本次要测的 BBP → RRU 配对、目标 SVG 和波长对规则，等待回答。用 `verify_case.py --resume TOKEN --pair P1 P4 F1` 仅验证所选范围。按实际回答替换编号，每对一个 `--pair`。其他支持 OTDR 的端口不计缺图。选中的图共用一份探测结果，预期链路只推导一次。依据两端 SFP 波长、用户确认的配对规则和知识库核对各图的连接器名称。
+按审核过的规则验收时，直接遵循 [topology-verify](skills/topology-verify/SKILL.md)。用户指定回显文件时，直接运行 `python -B skills/topology-verify/scripts/verify_case.py "<目录>" --sfp "<SFP 文件>" --optpath "<光路探测文件>"`，不要再猜文件类型。未指定的输入可省略对应参数，交给脚本自动识别。向用户询问本次要测的 BBP → RRU 配对、目标 SVG 和波长对规则，等待回答。用 `verify_case.py --resume TOKEN --pair P1 P4 F1` 仅验证所选范围。按实际回答替换编号，每对一个 `--pair`。其他支持 OTDR 的端口不计缺图。选中的图共用一份探测结果，预期链路只推导一次。依据两端 SFP 波长、用户确认的配对规则和知识库核对各图的连接器名称。
 
 单独提供 DSP OPTPATHQUALITYDET 时，把文件路径直接交给脚本。业务事实只取本次解析 JSON 的 retCode、downlinkNodes、uplinkNodes、downlinkDiagnosis 和 uplinkDiagnosis，禁止从实图补预期。先按规则推导链路，再用 verify_svg.py 的摘要核对。仅有差异或规则所需字段缺失时才合并编号，使用同一快照一次补查。验收默认不查 Java，只有复杂坐标且已获许可时可以查看对应计算方法。
 

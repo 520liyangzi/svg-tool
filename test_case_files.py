@@ -46,12 +46,56 @@ class CaseFilesTests(unittest.TestCase):
         self.write("two.txt", "本次上行光路质量探测详细信息")
         self.assertEqual(discover(self.folder)["sfp"].name, "one.txt")
 
+    def test_command_in_prose_does_not_override_an_actual_command(self):
+        sfp = self.write("a.mml", "DSP SFP;\nRETCODE = 0\n备注：需另查 DSP OPTPATHQUALITYDET。")
+        opt = self.write("b.mml", "DSP OPTPATHQUALITYDET:CN=0;\nRETCODE = 0\n建议执行 DSP SFP; 核实。")
+        self.assertEqual(discover(self.folder), dict(sfp=sfp, optical=opt, images=[]))
+
+    def test_sfp_capability_column_is_not_an_optical_result(self):
+        sfp = self.write("one.log", "柜号  框号  槽号  端口号  光模块波长  是否支持OTDR光路质量探测\n"
+                                   "0  0  1  2  1331  是")
+        opt = self.write("two.log", "DSP OPTPATHQUALITYDET;")
+        self.assertEqual(discover(self.folder), dict(sfp=sfp, optical=opt, images=[]))
+
+    def test_optical_diagnosis_can_mention_received_power(self):
+        sfp = self.write("one.log", "DSP SFP;")
+        opt = self.write("two.log", "本次下行光路质量探测诊断结果分析\n建议检查接收光功率\n(结果个数 = 1)")
+        self.assertEqual(discover(self.folder), dict(sfp=sfp, optical=opt, images=[]))
+
+    def test_notes_mentioning_both_commands_are_not_a_reply(self):
+        sfp = self.write("one.txt", "DSP SFP;")
+        opt = self.write("two.txt", "DSP OPTPATHQUALITYDET;")
+        self.write("notes.txt", "Compare DSP SFP and DSP OPTPATHQUALITYDET before rendering.")
+        self.assertEqual(discover(self.folder), dict(sfp=sfp, optical=opt, images=[]))
+
+    def test_optical_json_can_include_wavelength_metadata(self):
+        sfp = self.write("one.json", '{"ports":[]}')
+        opt = self.write("two.json", '{"downlinkNodes":[],"wavelength":1331}')
+        self.assertEqual(discover(self.folder), dict(sfp=sfp, optical=opt, images=[]))
+
+    def test_mixed_commands_identify_file_without_raw_reply(self):
+        mixed = self.write("mixed.log", "DSP SFP;\nRETCODE = 0\n私密字段\n"
+                                       "DSP OPTPATHQUALITYDET:CN=777;\nRETCODE = 0")
+        with self.assertRaisesRegex(ValueError, "同一文件") as raised:
+            discover(self.folder)
+        message = str(raised.exception)
+        self.assertIn(mixed.name, message)
+        self.assertNotIn("私密字段", message)
+        self.assertNotIn("CN=777", message)
+
     def test_names_without_headers(self):
         self.write("sfp.txt", "RETCODE = 0")
         for name in ("mml.txt", "optpath-01.txt"):
             opt = self.write(name, "RETCODE = 0")
             self.assertEqual(discover(self.folder)["optical"], opt)
             opt.unlink()
+
+    def test_only_unspecified_role_is_detected(self):
+        sfp = self.write("raw.txt", "DSP OPTPATHQUALITYDET;\nDSP SFP;")
+        self.write("old.sfp.txt", "DSP SFP;")
+        opt = self.write("two.txt", "%%/*001*/DSP OPTPATHQUALITYDET:CN=0;%%")
+        self.assertEqual(discover(self.folder, sfp=sfp.name),
+                         dict(sfp=sfp, optical=opt, images=[]))
 
     def test_only_infer_one_unlabelled_reply_and_reject_conflicts(self):
         self.write("sfp.json", "{}")

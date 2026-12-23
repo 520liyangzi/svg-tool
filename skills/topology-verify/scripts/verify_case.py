@@ -114,10 +114,10 @@ def render_page(token, pages, number):
     return f"SNAPSHOT {token}\nPAGE {number}/{len(pages)}\n" + pages[number-1]
 
 
-def prepare(folder):
+def prepare(folder, *, sfp=None, optical=None):
     directory = Path(folder).expanduser().resolve()
     version = stamp(directory)
-    files = discover(directory)
+    files = discover(directory, sfp=sfp, optical=optical)
     sources = [files["sfp"], files["optical"], *files["images"]]
     inputs = {str(directory): version, **{str(p): stamp(p) for p in sources}}
     # No optical rows, diagram content or endpoint roles enter this first step.
@@ -125,13 +125,13 @@ def prepare(folder):
                 images={f"F{i}": str(path) for i, path in enumerate(files["images"], 1)})
 
 
-def verify(folder, *, resume=None, pairs=(), port=None, cache=True):
+def verify(folder, *, sfp=None, optical=None, resume=None, pairs=(), port=None, cache=True):
     if resume:
         case = load_snapshot(resume, include_case=True).get("case", {})
         if "ports" not in case:
             raise ValueError("请用端口清单的编号继续，不能使用验图结果编号")
     else:
-        case = prepare(folder)
+        case = prepare(folder, sfp=sfp, optical=optical)
     index = index_ports(case["ports"])
     images = {ref: Path(path) for ref, path in case["images"].items()}
     targets = resolve_targets(index, images, pairs, port)
@@ -153,6 +153,9 @@ def verify(folder, *, resume=None, pairs=(), port=None, cache=True):
 def main():
     p = argparse.ArgumentParser(description="先列出 SFP 端口，确认 BBP、RRU 和目标图后再验图")
     p.add_argument("folder", nargs="?", type=Path)
+    p.add_argument("--sfp", type=Path, help="用户指定的 DSP SFP 文件，支持相对验图目录的路径")
+    p.add_argument("--optpath", "--optical", dest="optical", type=Path,
+                   help="用户指定的 DSP OPTPATHQUALITYDET 文件，支持相对验图目录的路径")
     p.add_argument("--resume", metavar="TOKEN", help="复用已确认范围所依据的端口清单")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--pair", action="append", nargs="+", default=[], metavar="ID",
@@ -162,6 +165,8 @@ def main():
     p.add_argument("--shared", action="store_true", help="兼容旧参数，不自动选择全部端口")
     p.add_argument("--no-cache", action="store_true", help="仅返回首轮节选，不写临时快照")
     args = p.parse_args()
+    if (args.sfp or args.optical) and (args.page or args.resume):
+        p.error("请在首次传入目录时指定文件，翻页和继续验图会复用原文件")
     if args.page:
         if args.folder or args.no_cache or args.resume or args.shared:
             p.error("请单独使用 --page TOKEN N")
@@ -175,8 +180,8 @@ def main():
             snapshot = load_snapshot(token, include_case=True)
             print(render_page(token, snapshot.get("case", {}).get("pages", []), int(n)))
         else:
-            print(verify(args.folder, resume=args.resume, pairs=args.pair, port=args.port,
-                         cache=not args.no_cache))
+            print(verify(args.folder, sfp=args.sfp, optical=args.optical, resume=args.resume,
+                         pairs=args.pair, port=args.port, cache=not args.no_cache))
     except (OSError, ValueError, RuntimeError, OverflowError) as exc:
         print(dumps({"error": str(exc)}), file=sys.stderr)
         return 2

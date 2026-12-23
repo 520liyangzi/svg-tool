@@ -1,4 +1,4 @@
-"""只识别本层的两份业务输入，SVG 仅列路径。"""
+"""用户指定的文件优先。仅为未指定的回显识别输入。"""
 import json
 from pathlib import Path
 import re
@@ -7,6 +7,15 @@ import re
 COMMANDS = {"sfp": "DSP SFP", "optical": "DSP OPTPATHQUALITYDET"}
 DOCUMENT = re.compile(r"知识库|规则|说明|文档|示例|规范|readme|knowledge|rules?|example|"
                       r"(?:^|[^a-z])(?:kb|docs?|guide|manual)(?:$|[^a-z])", re.I)
+
+
+# Match a command line, including common MML echo wrappers, not names in advice.
+COMMAND_LINE = re.compile(
+    r"^\s*(?:%%\s*)?(?:/\*.*?\*/\s*)?DSP[ \t]+([A-Z0-9_]+)(?=\s*(?:[;；:：]|%%|$))")
+OPTICAL_TITLE = re.compile(
+    r"(?:本次|上次)(?:上行|下行)光路质量探测(?:详细信息|诊断结果分析)|"
+    r"(?:CURRENT|PREVIOUS)(?:DOWNLINK|UPLINK)OPTICALPATHQUALITYDETECTION"
+    r"(?:DETAILS|DIAGNOSISRESULTANALYSIS)")
 
 
 def _identify(path):
@@ -19,54 +28,85 @@ def _identify(path):
             data = {}
         if not isinstance(data, dict):
             data = {}
-        sfp = isinstance(data.get("ports"), (list, dict)) or bool(
-            {"wavelength", "supportOtdr", "isSupportOtdr"} & data.keys())
         optical = bool({"downlinkNodes", "uplinkNodes", "downlinkDiagnosis",
                         "uplinkDiagnosis"} & data.keys())
+        sfp = isinstance(data.get("ports"), (list, dict)) or (
+            not optical and bool({"wavelength", "supportOtdr", "isSupportOtdr"} & data.keys()))
+        evidence = "JSON 同时包含端口列表和光路结果字段"
         reply = "retCode" in data
     else:
         with path.open("rb") as stream:
             header = stream.read(65536).decode("utf-8-sig", errors="replace").upper()
-        commands = set(re.findall(r"\bDSP[ \t]+([A-Z0-9_]+)\b", header))
+        lines = header.splitlines()
+        commands = {}
+        for number, line in enumerate(lines, 1):
+            match = COMMAND_LINE.match(line)
+            if match:
+                commands.setdefault(match[1], number)
         if commands:
             sfp, optical = "SFP" in commands, "OPTPATHQUALITYDET" in commands
             if not (sfp or optical):
                 return None
+            evidence = "、".join(f"第 {commands[key]} 行 DSP {key}"
+                                for key in ("SFP", "OPTPATHQUALITYDET") if key in commands)
         else:
-            compact = "".join(header.split())
-            sfp = any(word in compact for word in ("光模块信息", "发射光功率", "接收光功率",
-                                                   "光模块波长", "支持OTDR", "SFPINFORMATION"))
-            optical = "光路质量探测" in compact or "OPTICALPATHQUALITYDETECTION" in compact
+            titles = ["".join(line.split()).strip("-=─━—－＝_:：") for line in lines]
+            optical = any(OPTICAL_TITLE.fullmatch(line) for line in titles)
+            sfp = any(line in ("光模块信息", "SFPINFORMATION") for line in titles)
+            if not (sfp or optical):
+                sfp = any(any(word in line for word in ("光模块信息", "发射光功率", "接收光功率",
+                          "光模块波长", "支持OTDR", "SFPINFORMATION")) for line in titles)
+                optical = any(line in ("光路质量探测", "OPTICALPATHQUALITYDETECTION")
+                              for line in titles)
+            evidence = "同时匹配光模块和光路探测表头"
         reply = bool(re.search(r"\bRETCODE\s*=\s*[+-]?\d+", header))
 
     if not (sfp or optical):
         name = re.sub(r"[._\s-]", "", path.stem.lower())
+        evidence = "文件名同时包含 sfp 和 optpath"
         sfp = "sfp" in name
         optical = "optpath" in name or name in ("mml", "optical")
     if sfp and optical:
-        raise ValueError("同一文件匹配两类命令，请分别提供两份输入")
+        raise ValueError(f"{path.name} 同一文件匹配两类命令（{evidence}）。"
+                         "请指定 --sfp 和 --optpath 对应的文件。")
     if sfp or optical:
         return "sfp" if sfp else "optical"
     return "reply" if reply else None
 
 
-def discover(folder):
-    """返回绝对路径。无 SVG 时保留空列表，供调用方报告缺图。"""
+def discover(folder, *, sfp=None, optical=None):
+    """Resolve explicit inputs relative to the SVG folder, never second-guess their roles."""
     found, replies, images = {}, [], []
     try:
-        paths = Path(folder).expanduser().resolve().iterdir()
+        directory = Path(folder).expanduser().resolve()
+        for role, value in (("sfp", sfp), ("optical", optical)):
+            if value is None:
+                continue
+            path = directory / Path(value).expanduser()
+            if not path.is_file() or path.is_symlink():
+                raise ValueError(f"指定的 {COMMANDS[role]} 文件不存在或不是普通文件（{path.name}）")
+            found[role] = path.resolve()
+        explicit = set(found)
+        if len(explicit) == 2 and found["sfp"].samefile(found["optical"]):
+            raise ValueError("DSP SFP 和 DSP OPTPATHQUALITYDET 指定了同一文件，请分别指定")
+        paths = directory.iterdir()
         for path in sorted(paths, key=lambda p: (p.name.casefold(), p.name)):
             if path.name.startswith(".") or path.is_symlink() or not path.is_file():
                 continue
             ext = path.suffix.lower()
             if ext == ".svg":
                 images.append(path)
+            elif len(explicit) == 2 or path in found.values():
+                continue
             elif ext in (".txt", ".mml", ".log", ".json") and not DOCUMENT.search(path.stem):
                 role = _identify(path)
+                if role in explicit:
+                    continue
                 if role == "reply":
                     replies.append(path)
                 elif role in found:
-                    raise ValueError(f"找到多份 {COMMANDS[role]} 输入，请仅保留一份")
+                    raise ValueError(f"找到多份 {COMMANDS[role]} 输入（{found[role].name}、{path.name}），"
+                                     "请用 --sfp 和 --optpath 指定本次文件")
                 elif role:
                     found[role] = path
     except (OSError, RuntimeError):

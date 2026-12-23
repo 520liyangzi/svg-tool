@@ -21,7 +21,7 @@ PORT_FIELDS = (("cn", "cabinet", "cabinetNo", "柜号"),
 PORT = ("portKey", "portId", "bbpInfo", "port", "端口", "端口号")
 WAVE = ("wavelength", "wavelengthNm", "wave", "波长", "波长(nm)", "光模块波长")
 SUPPORT = ("supportOtdr", "isSupportOtdr", "otdrSupported", "supportsOtdr", "otdrSupport",
-           "otdr", "支持OTDR", "是否支持OTDR", "是否支持OTDR探测")
+           "otdr", "支持OTDR", "是否支持OTDR", "是否支持OTDR探测", "是否支持OTDR光路质量探测")
 
 
 def _key(value):

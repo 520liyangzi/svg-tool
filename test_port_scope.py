@@ -48,6 +48,38 @@ class PortScopeTests(unittest.TestCase):
     def token(report):
         return report.splitlines()[0].split()[1]
 
+    def test_named_inputs_bypass_classification_and_survive_resume(self):
+        self.draw()
+        sfp = self.folder / "optpath 测试.json"
+        optical = self.folder / "sfp 测试.txt"
+        # The explicit inputs have misleading names and both commands' markers.
+        # The default sfp.json and mml.txt in setUp are also valid distractors.
+        sfp.write_text(json.dumps({"ports": [self.rows[2], self.rows[5]], "uplinkNodes": []}),
+                       encoding="utf-8")
+        sample = self.optical.read_text(encoding="utf-8").replace("损耗过大", "选定故障")
+        optical.write_text("备注：参考 DSP SFP\n" + sample, encoding="utf-8")
+        (self.folder / "mixed.log").write_text("DSP SFP;\nDSP OPTPATHQUALITYDET;\n",
+                                               encoding="utf-8")
+        for sfp_arg, opt_arg in ((sfp.name, optical), (sfp, optical.name)):
+            with self.subTest(sfp=sfp_arg, optpath=opt_arg):
+                menu = self.call(self.folder, "--sfp", sfp_arg, "--optpath", opt_arg)
+                self.assertIn('["P1","0-0-1-2",true,"1331"]', menu)
+                self.assertIn('["P2","0-64-0-1",false,"1271"]', menu)
+                self.assertNotIn("P3", menu)
+                self.assertNotIn("选定故障", menu)
+                report = self.call("--resume", self.token(menu), "--pair", "P1", "P2", "F1")
+                self.assertIn('[2,"下行","连接器","选定故障",85,"-42.0","3.8"]', report)
+                self.assertIn("[F1] OTDR one.svg", report)
+
+    def test_named_inputs_reject_same_path_or_missing_file_without_fallback(self):
+        message = self.call(self.folder, "--sfp", self.sfp.name, "--optpath", self.sfp, error=True)
+        self.assertRegex(message, "同一|不同文件|不同的文件|相同")
+        for sfp, optical in (("missing.txt", self.optical), (self.sfp, "missing.txt")):
+            with self.subTest(sfp=sfp, optpath=optical):
+                message = self.call(self.folder, "--sfp", sfp, "--optpath", optical, error=True)
+                self.assertIn("missing.txt", message)
+        self.assertFalse(list(self.cache.iterdir()))
+
     def test_five_support_one_selected_no_false_missing_or_rru_failure(self):
         self.draw()
         menu = self.call(self.folder)
