@@ -138,40 +138,49 @@ Windows 默认安装到 `%USERPROFILE%\.agents\skills\topology-verify`，其他�
 
 ### OTDR 多端口目录验收
 
-给 CodeAgent 一个目录。它会先列出端口和文件，询问本次要验的 BBP、对应 RRU、目标图和波长对规则。
+给 CodeAgent 一个目录，放一份 DSP SFP、一份 DSP OPTPATHQUALITYDET 和本次要验的 SVG。指定端口后可直接验图。只给文件时先列出端口和图号，配对由你提供，工具不会猜测或主动追问。
 
-> 请验证 D:\OTDR\case01。a.txt 是 DSP SFP，b.txt 是 DSP OPTPATHQUALITYDET。先列端口让我选，按我的配对和知识库验图。
+> 请验证 D:\OTDR\case01。a.txt 是 DSP SFP，b.txt 是 DSP OPTPATHQUALITYDET。只验 BBP 0-0-4-0 对应 RRU 0-200-0-0 的这张图，按知识库核对。
 
-**首次接入 DSP SFP**　把自己的单文件 Python 解析器存为工程下的 `local/parse_sfp_mml.py`，再执行 `python install_skill.py`。该目录已被 Git 忽略。脚本收到一个 UTF-8 回显文件的绝对路径，60 秒内将 JSON 写入标准输出，日志写到标准错误。工具只调用已安装的脚本或工程本地脚本，不执行验图目录里的代码。下面是一种可用的输出。
+**DSP SFP 解析器已内置**　运行 `python install_skill.py` 即可安装或更新。目录验图自动调用 [parse_sfp_mml.py](skills/topology-verify/scripts/parse_sfp_mml.py)，无需先导出 JSON。单独解析可在工程根目录运行以下任一命令。
+
+```bash
+python skills/topology-verify/scripts/parse_sfp_mml.py a.txt
+python skills/topology-verify/scripts/parse_sfp_mml.py a.txt --compact -o sfp.json
+```
+
+中英文动态信息表支持 UTF-8 和 GBK，可从文件或标准输入读取。跳过不在位端口，保留在位但不支持 OTDR 的端口。端口号按柜、框、槽、端口顺序组合。原始波长单位为 0.01 nm，`129100` 换算为 `1291` nm，`NULL` 保留为 `null`。
 
 ```json
-{"ports":[
-  {"port":"0-0-1-0","wavelength":1331,"supportOtdr":true},
-  {"port":"0-0-1-1","wavelength":"1351 nm","supportOtdr":true},
-  {"port":"0-0-1-2","wavelength":null,"supportOtdr":false}
-]}
+[
+  {"cn-sn-rn-port":"0-0-4-0","supportOtdr":true,"waveLength":1291}
+]
 ```
 
-也可输出数组，或将端口拆成 CN、SRN、SN、PN 四列。支持标记不明时保留待确认，不根据波长猜测。没有本地脚本时仅尝试带明确端口、波长、支持标记列的简单回显表。
+可以用脚本输出的数组替代原始 SFP 回显。兼容原有 `ports` 列表、`port` / `wavelength` 字段及明确标有端口、波长和 OTDR 能力的简表。这些输入中的波长已经是 nm，直接使用。光路探测回显及 JSON 文件使用 UTF-8。
 
-**每次验图**　告诉 AI 哪份文件是 DSP SFP、哪份是 DSP OPTPATHQUALITYDET。两份文件都指定后，工具直接使用这两份输入，不再对文件类型做猜测。目录里可以保留其他回显、日志和 JSON。相对路径以验图目录为基准，也支持绝对路径。每份输入可以使用 UTF-8 回显或已有解析结果 JSON。只提供目录时仍可自动识别。
+**直接验图**　用户指定的两份文件会直接使用，目录可以留有其他日志和 JSON。相对路径以验图目录为准，也支持绝对路径。只对未指定的输入自动识别。
 
 ```bash
-python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp "a.txt" --optpath "b.txt"
+python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp a.txt --optpath b.txt --pair 0-0-4-0 0-200-0-0
 ```
 
-清单用 P1、P2 等标识端口，用 F1、F2 等标识图。DSP SFP 本身无法说明角色和配对。可直接回答“只验 P1 → P4 的 F1，波长对规则按知识库”。一张图、一对端口时可以省略图号。5 个口支持探测，只验其中一个时只核对该图。其余 4 个不会报缺图，也不用说明其余端口关系。
+**RRU 波长可选。** 上例即使 SFP 只列出 BBP，仍会核对图中两个端口、BBP 的 1291 nm 和上下行链路。RRU 不在清单或波长为 null 时，跳过该波长检查，图中未显示也正常。两端波长均已知时分别比对。连接器名称按可用波长和审核过的绘图规则判断，命中彩光命名规则时应完整显示“合分波器或连接器”。
 
-在命令行用清单首行的编号替换 TOKEN，示例中的端口按 BBP、RRU 顺序给出。每个参数组最后可以指定文件编号。也可用完整端口号代替 P 编号。
+**先列清单再选图**　不带 `--pair` 或 `--port` 运行一次，清单以 P1、P2 表示端口，F1、F2 表示图。随后用首行的快照编号替换 TOKEN，按需选择下面一种继续方式。
 
 ```bash
-python -B skills/topology-verify/scripts/verify_case.py --resume TOKEN --pair P1 P4 F1
+python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp a.txt --optpath b.txt
+python -B skills/topology-verify/scripts/verify_case.py --resume TOKEN --pair P1 0-200-0-0 F1
+python -B skills/topology-verify/scripts/verify_case.py --resume TOKEN --port P1 F1
 python -B skills/topology-verify/scripts/verify_case.py --resume TOKEN --pair P1 P4 F1 --pair P2 P5 F2
 ```
 
-- 指定图号后只解析目标图。若多图未指定图号，则用已确认的 BBP 端口匹配实图，不按波长或文件顺序猜测。若只知道 BBP，可明确用 `--port P1` 单独核对已知部分，对端及波长对待确认。
-- 本次选择的图共用一份光路结果。命令头不会限制范围，原有 `--shared` 参数也不再自动选中全部端口。只推导一次预期链路。分别从 SFP 获取 BBP 和 RRU 波长，核对图中两端端口与波长，再由 AI 依据用户确认的规则和知识库判断波长组合及各连接器名称。命中彩光命名规则的节点应完整显示“合分波器或连接器”。
-- 清单与验图结果使用不同快照，保留 30 分钟，不保存原始回显。确认后用清单编号继续，不重复调用 SFP 解析器。每页最多 3800 字节，用 `verify_case.py --page TOKEN 2` 翻页。补查 `verify_svg.py --details` 时使用**验图结果**编号。禁止缓存时加 `--no-cache`，确认后直接给目录和 `--pair`，会重新读取 SFP。
+- `--pair` 依次指定 BBP、RRU 和可选图号。只提供 BBP 时用 `--port`，可以附图号。指定图号后只解析目标图。未指定时单图直接核对，多图按所选 BBP 唯一匹配。其他支持 OTDR 的端口不计缺图。
+- 选中的图共用一份探测结果，预期链路只推导一次。命令头不会限制范围，旧版 `--shared` 参数不会自动选中全部端口。每张图独立核对其端口和波长。
+- 清单与验图结果使用不同快照，保留 30 分钟，不保存原始回显。用清单编号继续不会重新解析 SFP。每页最多 3800 字节，用 `verify_case.py --page TOKEN 2` 翻页。补查 `verify_svg.py --details` 时使用**验图结果**编号。禁止缓存时加 `--no-cache`，后续需重新传入目录和范围。
+
+**可选的自定义解析器**　若工程下已有 `local/parse_sfp_mml.py`，安装时会单独复制为 `scripts/parse_sfp_mml_local.py` 并优先使用。旧版本安装的私有脚本也会保留。要恢复内置版，移走工程和安装目录中的这两个自定义文件即可。自定义脚本接收回显绝对路径，60 秒内将 UTF-8 JSON 写入标准输出，日志写到标准错误。工具不执行验图目录里的脚本。
 
 ### 单独验证 OTDR 光路
 

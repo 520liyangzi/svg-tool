@@ -1,4 +1,4 @@
-"""Run the locally installed DSP SFP parser once and expose only port facts."""
+"""Parse DSP SFP once and expose only port facts, with wavelengths in nm."""
 import json
 from pathlib import Path
 import re
@@ -6,19 +6,20 @@ import subprocess
 import sys
 
 from parse_opt_path_mml import COUNT
+from parse_sfp_mml import COLUMNS, is_header, parse_dsp_sfp, read_text
 
 
 SCRIPTS = Path(__file__).resolve().parent
-LOCAL_PARSER = SCRIPTS / "parse_sfp_mml.py"
+LOCAL_PARSER = SCRIPTS / "parse_sfp_mml_local.py"
 if not (SCRIPTS / "svg_tool.py").is_file() and SCRIPTS.parent.parent.name == "skills":
     repo = SCRIPTS.parents[2]
     if (repo / "install_skill.py").is_file() and (repo / "svg_tool.py").is_file():
-        LOCAL_PARSER = repo / "local" / LOCAL_PARSER.name
+        LOCAL_PARSER = repo / "local" / "parse_sfp_mml.py"
 PORT_FIELDS = (("cn", "cabinet", "cabinetNo", "柜号"),
                ("srn", "subrack", "subrackNo", "框号"),
                ("sn", "slot", "slotNo", "槽号"),
                ("pn", "port", "portNo", "portNumber", "端口号"))
-PORT = ("portKey", "portId", "bbpInfo", "port", "端口", "端口号")
+PORT = ("cn-sn-rn-port", "portKey", "portId", "bbpInfo", "port", "端口", "端口号")
 WAVE = ("wavelength", "wavelengthNm", "wave", "波长", "波长(nm)", "光模块波长")
 SUPPORT = ("supportOtdr", "isSupportOtdr", "otdrSupported", "supportsOtdr", "otdrSupport",
            "otdr", "支持OTDR", "是否支持OTDR", "是否支持OTDR探测", "是否支持OTDR光路质量探测")
@@ -99,11 +100,19 @@ def normalize(data):
     return result
 
 
-def _table(text):
-    """Fallback only when the reply explicitly labels all three facts."""
+def _parse_reply(text):
+    """Only a dynamic information table stores wavelength in hundredths of a nm."""
     codes = re.findall(r"\bRETCODE\s*=\s*([+-]?\d+)", text, re.I)
     if len(codes) > 1 or (codes and int(codes[0]) != 0):
         raise ValueError("请提供单条查询成功的 DSP SFP 回显")
+    for line in text.splitlines():
+        if is_header(line) and any(label in line.lower() for label in COLUMNS["function"]):
+            return parse_dsp_sfp(text, strict=True)
+    return _table(text)
+
+
+def _table(text):
+    """Accept an explicit port, wavelength (nm), OTDR capability table."""
     headers, rows = None, []
     for line in text.splitlines():
         line = line.strip().strip("|").strip()
@@ -125,7 +134,7 @@ def _table(text):
                 raise ValueError("SFP 表格列数不一致，请使用本机解析脚本")
             rows.append(dict(zip(headers, cells)))
     if not rows:
-        raise ValueError("没有识别到明确的端口、波长及 OTDR 能力列。请安装自己的 parse_sfp_mml.py 或提供 sfp.json")
+        raise ValueError("未识别到 DSP SFP 动态信息表或明确的端口、波长及 OTDR 能力列，请检查表头或提供解析后的 JSON")
     return rows
 
 
@@ -141,7 +150,7 @@ def read_sfp(path):
         except (subprocess.SubprocessError, OSError, UnicodeError) as exc:
             raise ValueError("本机 parse_sfp_mml.py 执行失败或输出不是 UTF-8") from exc
     else:
-        return normalize(_table(path.read_text(encoding="utf-8-sig")))
+        return normalize(_parse_reply(read_text(path)))
     try:
         return normalize(json.loads(source))
     except json.JSONDecodeError as exc:

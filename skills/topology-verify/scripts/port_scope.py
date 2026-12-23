@@ -30,7 +30,6 @@ def index_ports(rows):
 
 
 def inventory(index, images):
-    yield "等待确认。请列出端口并询问本次要验的 BBP → RRU、对应 SVG 及波长对规则。"
     yield "SFP [编号,端口,支持OTDR,波长(nm),可选冲突记录]"
     for pos, (port, facts) in enumerate(index.items(), 1):
         values = [f"P{pos}", port, facts["support"], facts["wave"]]
@@ -53,7 +52,10 @@ def resolve_targets(index, images, pairs, port=None):
         return key
 
     if port:
-        pairs = [(port, None)]
+        args = (port,) if isinstance(port, str) else port
+        if len(args) not in (1, 2):
+            raise ValueError("--port 需要一个 BBP 端口，可再指定图号 F1")
+        pairs = [(args[0], None, *args[1:])]
     targets = []
     used_files, used_bbp, used_rru = set(), set(), set()
     for args in pairs:
@@ -88,15 +90,16 @@ def selected_images(images, targets):
 
 
 def _endpoint(index, key, role):
-    if not key:
-        return None, None, ["RRU 未确认，波长对待确认"]
     facts = index.get(key)
     if not facts:
+        # The user can identify a remote port even when only the BBP was queried.
+        if role == "RRU":
+            return None, None, []
         return None, None, [f"SFP 未列出 {role} 端口"]
     issues = []
     if facts["conflicts"]:
         issues.append(f"{role} SFP 记录冲突 " + dumps(facts["conflicts"]))
-    if not facts["wave"]:
+    if role == "BBP" and not facts["wave"]:
         issues.append(f"{role} 预期波长待确认")
     return facts["support"], facts["wave"], issues
 
@@ -158,7 +161,8 @@ def compare_ports(index, records, targets):
                 errors.append("无法解析 SVG")
             else:
                 left = _compare_side(bbps[item], "BBP", bbp, wave, errors)
-                right = _compare_side(extract_port(record, "rru"), "RRU", rru, peer_wave, errors)
+                peer = extract_port(record, "rru", require_wave=peer_wave is not None)
+                right = _compare_side(peer, "RRU", rru, peer_wave, errors)
             checks = Counter(c["code"] for c in record["tables"]["checks"].values())
             drawings.append(dumps([item, record["file"], record["mode"], left, right, errors, checks]))
     counts = (f"本次选择 {len(targets)} 个 BBP，支持 OTDR {supported} 个，能力待确认 {unknown} 个，"

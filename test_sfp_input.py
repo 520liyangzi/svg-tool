@@ -47,6 +47,36 @@ class SfpInputTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 sfp_input.normalize(data)
 
+    def test_dynamic_table_and_parser_json_share_the_same_nm_values(self):
+        from test_parse_sfp_mml import ZH, EXPECTED
+        path = self.folder / "ports.json"
+        path.write_text(json.dumps(EXPECTED), encoding="utf-8")
+        self.source.write_bytes(ZH.encode("gbk"))
+        with patch.object(sfp_input, "LOCAL_PARSER", self.root / "absent.py"), \
+                patch.object(subprocess, "run", side_effect=AssertionError("unexpected child")):
+            rows = sfp_input.read_sfp(self.source)
+            self.assertEqual(rows, sfp_input.read_sfp(path))
+            self.assertEqual(rows, [
+                dict(port="1-2-3-4", wavelength="1331", supportOtdr=True),
+                dict(port="1-2-3-6", wavelength="1271.25", supportOtdr=False),
+                dict(port="1-2-3-7", wavelength=None, supportOtdr=False),
+            ])
+
+    def test_bad_dynamic_reply_cannot_produce_a_partial_inventory(self):
+        from test_parse_sfp_mml import ZH
+        with patch.object(sfp_input, "LOCAL_PARSER", self.root / "absent.py"):
+            for bad in (ZH.replace("RETCODE = 0", "RETCODE = 1"), ZH + ZH,
+                        ZH.replace("结果个数 = 4", "结果个数 = 5"),
+                        ZH.replace("127125", "PRIVATE  EXTRA")):
+                self.source.write_text(bad, encoding="utf-8")
+                with self.assertRaises(ValueError) as raised:
+                    sfp_input.read_sfp(self.source)
+                self.assertNotIn("PRIVATE", str(raised.exception))
+            header = ZH.split("1  2  3  4")[0]
+            self.source.write_text(header + "----\n1  2  3  4  不在位\n(结果个数 = 1)",
+                                   encoding="utf-8")
+            self.assertEqual(sfp_input.read_sfp(self.source), [])
+
     def test_fallback_requires_explicit_columns_and_ignores_input_scripts(self):
         (self.folder / "parse_sfp_mml.py").write_text("raise RuntimeError()", encoding="utf-8")
         with patch.object(sfp_input, "LOCAL_PARSER", self.root / "absent.py"):
@@ -96,7 +126,9 @@ class SfpInputTests(unittest.TestCase):
         self.source.write_text("合成 SFP", encoding="utf-8")
         with patch("install_skill.BASE", project):
             scripts = install(self.root / "测试 Agent" / "skills") / "scripts"
-            self.assertEqual((scripts / parser.name).read_bytes(), parser.read_bytes())
+            self.assertEqual((scripts / "parse_sfp_mml_local.py").read_bytes(), parser.read_bytes())
+            builtin = project / "skills" / NAME / "scripts" / "parse_sfp_mml.py"
+            self.assertEqual((scripts / parser.name).read_bytes(), builtin.read_bytes())
             self.assertFalse((scripts / "other.py").exists())
             parser.write_text("""import sys, json
 from pathlib import Path
@@ -117,6 +149,25 @@ print(json.dumps([dict(port='0-1-2-3', wavelength=1331, supportOtdr=True, extra=
                          [dict(port="0-1-2-3", wavelength="1331", supportOtdr=True)])
         self.assertEqual(result.stderr, "")
         self.assertEqual((scripts / "calls").read_text(), "1")
+
+    def test_legacy_private_parser_survives_update_without_a_local_source(self):
+        parent = self.root / "agent" / "skills"
+        with patch("install_skill.BASE", self.root / "checkout"):
+            # Use only public files, even on a machine with a real local override.
+            project = self.root / "checkout"
+            for name in [*(Path("skills") / NAME / p for p in RESOURCES), *MODULES]:
+                (project / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(BASE / name, project / name)
+            scripts = install(parent) / "scripts"
+            builtin = scripts / "parse_sfp_mml.py"
+            original = builtin.read_bytes()
+            (scripts / "sfp_input.py").write_bytes(b'LOCAL_PARSER = SCRIPTS / "parse_sfp_mml.py"')
+            builtin.write_bytes(b"# private v1")
+            install(parent, update=True)
+            self.assertEqual(builtin.read_bytes(), original)
+            self.assertEqual((scripts / "parse_sfp_mml_local.py").read_bytes(), b"# private v1")
+            install(parent, update=True)
+            self.assertEqual(len(list(parent.parent.glob(".topology-verify-backup-*"))), 1)
 
 
 if __name__ == "__main__":

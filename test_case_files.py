@@ -46,6 +46,18 @@ class CaseFilesTests(unittest.TestCase):
         self.write("two.txt", "本次上行光路质量探测详细信息")
         self.assertEqual(discover(self.folder)["sfp"].name, "one.txt")
 
+    def test_arbitrary_names_for_dynamic_information_and_parser_output(self):
+        self.write("b.txt", "DSP OPTPATHQUALITYDET;")
+        for name, value in (
+            ("a.txt", "柜号  框号  槽号  端口号  波长  功能是否支持".encode("gbk")),
+            ("a.log", b"Cabinet No.  Subrack No.  Slot No.  Port No.  Function Support  Wavelength"),
+            ("a.json", b'[{"cn-sn-rn-port":"0-0-4-0","waveLength":1291,"supportOtdr":true}]'),
+        ):
+            path = self.folder / name
+            path.write_bytes(value)
+            self.assertEqual(discover(self.folder)["sfp"], path)
+            path.unlink()
+
     def test_command_in_prose_does_not_override_an_actual_command(self):
         sfp = self.write("a.mml", "DSP SFP;\nRETCODE = 0\n备注：需另查 DSP OPTPATHQUALITYDET。")
         opt = self.write("b.mml", "DSP OPTPATHQUALITYDET:CN=0;\nRETCODE = 0\n建议执行 DSP SFP; 核实。")

@@ -228,7 +228,7 @@ class CaseTests(unittest.TestCase):
         self.draw("b.svg", 2)
         self.sfp.unlink()
         (self.folder / "one.mml").write_text("DSP SFP;\nRETCODE = 0\nPRIVATE", encoding="utf-8")
-        parser = self.scripts / "parse_sfp_mml.py"
+        parser = self.scripts / "parse_sfp_mml_local.py"
         parser.write_text("""import sys, json
 from pathlib import Path
 assert Path(sys.argv[1]).name == "one.mml"

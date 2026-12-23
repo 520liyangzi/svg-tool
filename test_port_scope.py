@@ -16,6 +16,7 @@ class PortScopeTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.scripts = install(self.root / "test agent" / "skills") / "scripts"
+        (self.scripts / "parse_sfp_mml_local.py").unlink(missing_ok=True)
         self.folder = self.root / "case"
         self.folder.mkdir()
         self.cache = self.root / "cache"
@@ -28,10 +29,11 @@ class PortScopeTests(unittest.TestCase):
         self.rows += [dict(port="0-64-0-1", wavelength=1271, supportOtdr=False)]
         self.sfp.write_text(json.dumps(self.rows), encoding="utf-8")
 
-    def draw(self, name="one.svg", left="0-0-1-2", right="0-64-0-1", wave=1271):
+    def draw(self, name="one.svg", left="0-0-1-2", right="0-64-0-1", wave=1271, bbp_wave=1331):
         svg = (self.demo / "actual.svg").read_text(encoding="utf-8")
-        svg = svg.replace(">BBP</text>", f">BBP {left} 1331nm</text>")
-        svg = svg.replace(">RRU</text>", f">RRU {right} {wave}nm</text>")
+        svg = svg.replace(">BBP</text>", f">BBP {left} {bbp_wave}nm</text>")
+        label = "" if wave is None else f" {wave}nm"
+        svg = svg.replace(">RRU</text>", f">RRU {right}{label}</text>")
         (self.folder / name).write_text(svg, encoding="utf-8")
 
     def call(self, *args, error=False, detail=False):
@@ -83,7 +85,7 @@ class PortScopeTests(unittest.TestCase):
     def test_five_support_one_selected_no_false_missing_or_rru_failure(self):
         self.draw()
         menu = self.call(self.folder)
-        self.assertIn("等待确认", menu)
+        self.assertNotRegex(menu, "等待确认|询问|请确认|请提供")
         self.assertIn('["P6","0-64-0-1",false,"1271"]', menu)
         self.assertIn('["F1","one.svg"]', menu)
         for field in ("缺图", "下行链路", "发光异常", "唯一匹配", "波长不符"):
@@ -134,13 +136,47 @@ class PortScopeTests(unittest.TestCase):
         self.sfp.write_text(json.dumps(list(reversed(self.rows))), encoding="utf-8")
         self.assertIn("已变化", self.call("--resume", token, "--pair", "P3", "P6", error=True))
 
-    def test_unknown_partner_is_pending_never_from_actual(self):
+    def test_bbp_only_never_infers_partner_from_actual(self):
         self.draw()
         report = self.call(self.folder, "--port", "P3")
-        self.assertIn('["1331",null]', report)
-        self.assertIn("RRU 未确认", report)
+        self.assertIn('["0-0-1-2",null,["1331",null],["F1"],[]]', report)
+        self.assertNotIn("RRU 未确认", report)
         self.assertNotIn("RRU 波长不符", report)
         self.assertIn("下行链路", report)
+        (self.folder / "a.svg").write_text("<broken", encoding="utf-8")
+        pinned = self.call(self.folder, "--port", "P3", "F2")
+        self.assertIn("[F2] OTDR one.svg", pinned)
+        self.assertNotIn("a.svg", pinned)
+        self.assertNotIn("无法解析", pinned)
+
+    def test_rru_address_without_sfp_record_or_wavelength(self):
+        self.sfp.unlink()
+        raw = self.folder / "a.txt"
+        header = ("DSP SFP;\nRETCODE = 0\n"
+                  "柜号  框号  槽号  端口号  在位状态  波长(0.01纳米)  功能是否支持\n"
+                  "0  0  4  0  在位  129100  光路质量探测功能:支持\n")
+        self.draw(left="0-0-4-0", bbp_wave=1291, right="0-200-0-0", wave=None)
+        for peer in ("", "0  200  0  0  在位  NULL  NULL\n"):
+            with self.subTest(peer=peer):
+                count = 2 if peer else 1
+                raw.write_text(header + peer + f"(结果个数 = {count})\n", encoding="utf-8")
+                menu = self.call(self.folder, "--sfp", raw.name, "--optpath", self.optical.name)
+                self.assertIn('["P1","0-0-4-0",true,"1291"]', menu)
+                report = self.call("--resume", self.token(menu), "--pair", "P1", "0-200-0-0")
+                self.assertIn('["0-0-4-0","0-200-0-0",["1291",null],["F1"],[]]', report)
+                drawing = next(json.loads(row) for row in report.splitlines() if row.startswith('["F1",'))
+                self.assertEqual(drawing[3][:2], ["0-0-4-0", "1291"])
+                self.assertEqual(drawing[4][:2], ["0-200-0-0", None])
+                self.assertEqual(drawing[5], [])
+                self.assertIn("下行链路", report)
+        self.draw(left="0-0-4-0", bbp_wave=1291, right="0-200-0-1", wave=None)
+        report = self.call(self.folder, "--pair", "P1", "0-200-0-0")
+        self.assertIn("RRU 端口不符，预期 0-200-0-0", report)
+
+    def test_known_rru_wavelength_still_requires_visible_label(self):
+        self.draw(wave=None)
+        report = self.call(self.folder, "--pair", "P3", "P6")
+        self.assertIn("RRU 波长缺少可确认的标注", report)
 
     def test_explicit_pairs_keep_their_own_file_even_when_swapped(self):
         self.draw("a.svg", left="0-0-1-0", right="0-0-1-3", wave=1331)

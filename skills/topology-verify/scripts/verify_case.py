@@ -86,7 +86,7 @@ def build_report(optical, images, index, targets):
     lines.insert(1, f"OPTPATHQUALITYDET {reason} → " + (",".join(refs) or "未绑定，不套用链路"))
     if refs:
         lines.extend(optical_lines(facts, issues))
-        lines.append("名称按已确认的 BBP→RRU 波长对及绘图规则核对，T 编号为图中文字。")
+        lines.append("按已知波长及绘图规则核对名称。RRU 波长为 null 时跳过该波长校验。T 编号为图中文字。")
         lines.extend(drawing_lines(refs, records, summaries))
     return lines, {ref: record for ref, record in records.items() if ref in scoped}
 
@@ -151,7 +151,7 @@ def verify(folder, *, sfp=None, optical=None, resume=None, pairs=(), port=None, 
 
 
 def main():
-    p = argparse.ArgumentParser(description="先列出 SFP 端口，确认 BBP、RRU 和目标图后再验图")
+    p = argparse.ArgumentParser(description="按指定端口验图，未指定时仅列出 SFP 端口和图号")
     p.add_argument("folder", nargs="?", type=Path)
     p.add_argument("--sfp", type=Path, help="用户指定的 DSP SFP 文件，支持相对验图目录的路径")
     p.add_argument("--optpath", "--optical", dest="optical", type=Path,
@@ -160,7 +160,7 @@ def main():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--pair", action="append", nargs="+", default=[], metavar="ID",
                       help="BBP RRU [图号]，如 --pair P1 P2 F1。多对可重复指定")
-    mode.add_argument("--port", help="只知道待验 BBP 时使用，RRU 和波长对待确认")
+    mode.add_argument("--port", nargs="+", metavar="ID", help="只验指定 BBP，可附图号，如 --port P1 F1")
     mode.add_argument("--page", nargs=2, metavar=("TOKEN", "N"), help="读取清单或结果的第 N 页")
     p.add_argument("--shared", action="store_true", help="兼容旧参数，不自动选择全部端口")
     p.add_argument("--no-cache", action="store_true", help="仅返回首轮节选，不写临时快照")
@@ -173,7 +173,7 @@ def main():
     elif bool(args.folder) == bool(args.resume):
         p.error("请提供目录或 --resume TOKEN，二选一")
     elif args.resume and not (args.pair or args.port):
-        p.error("请先确认本次配对和范围，再使用 --resume TOKEN --pair BBP RRU [图号]")
+        p.error("--resume 需要 --pair BBP RRU [图号] 或 --port BBP [图号]")
     try:
         if args.page:
             token, n = args.page

@@ -26,17 +26,24 @@ def _identify(path):
                 data = json.load(stream)
         except (ValueError, RecursionError):
             data = {}
+        if isinstance(data, list) and data and isinstance(data[0], dict) and "cn-sn-rn-port" in data[0]:
+            return "sfp"
         if not isinstance(data, dict):
             data = {}
         optical = bool({"downlinkNodes", "uplinkNodes", "downlinkDiagnosis",
                         "uplinkDiagnosis"} & data.keys())
         sfp = isinstance(data.get("ports"), (list, dict)) or (
-            not optical and bool({"wavelength", "supportOtdr", "isSupportOtdr"} & data.keys()))
+            not optical and bool({"cn-sn-rn-port", "waveLength", "wavelength", "supportOtdr",
+                                  "isSupportOtdr"} & data.keys()))
         evidence = "JSON 同时包含端口列表和光路结果字段"
         reply = "retCode" in data
     else:
         with path.open("rb") as stream:
-            header = stream.read(65536).decode("utf-8-sig", errors="replace").upper()
+            sample = stream.read(65536)
+        header = sample.decode("utf-8-sig", errors="replace")
+        if "\ufffd" in header[:-1]:
+            header = sample.decode("gbk", errors="replace")
+        header = header.upper()
         lines = header.splitlines()
         commands = {}
         for number, line in enumerate(lines, 1):
@@ -52,7 +59,11 @@ def _identify(path):
         else:
             titles = ["".join(line.split()).strip("-=─━—－＝_:：") for line in lines]
             optical = any(OPTICAL_TITLE.fullmatch(line) for line in titles)
-            sfp = any(line in ("光模块信息", "SFPINFORMATION") for line in titles)
+            sfp = any(line in ("光模块信息", "SFPINFORMATION", "查询光电模块动态信息",
+                               "DISPLAYSFPMODULEDYNAMICINFORMATION")
+                      or ("柜号" in line and "波长" in line and "功能是否支持" in line)
+                      or ("CABINETNO." in line and "WAVELENGTH" in line and "FUNCTIONSUPPORT" in line)
+                      for line in titles)
             if not (sfp or optical):
                 sfp = any(any(word in line for word in ("光模块信息", "发射光功率", "接收光功率",
                           "光模块波长", "支持OTDR", "SFPINFORMATION")) for line in titles)

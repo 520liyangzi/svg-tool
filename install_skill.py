@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory, mkdtemp
 BASE = Path(__file__).resolve().parent
 NAME = "topology-verify"
 RESOURCES = ("SKILL.md", "references/svg-tool.md", "scripts/scan.py",
-             "scripts/parse_opt_path_mml.py", "scripts/otdr_routes.py",
+             "scripts/parse_opt_path_mml.py", "scripts/parse_sfp_mml.py", "scripts/otdr_routes.py",
              "scripts/verify_case.py", "scripts/case_files.py",
              "scripts/sfp_input.py", "scripts/port_evidence.py", "scripts/port_scope.py",
              "scripts/verify_svg.py", "agents/openai.yaml")
@@ -28,7 +28,18 @@ def managed_files():
     sfp = BASE / "local" / "parse_sfp_mml.py"
     if sfp.is_file():
         reject_link(sfp)
-        yield sfp, Path("scripts") / sfp.name
+        yield sfp, Path("scripts/parse_sfp_mml_local.py")
+
+
+def migrate_sfp_override(staging):
+    """Older installers put a private parser at the path now used by the bundled parser."""
+    scripts = staging / "scripts"
+    adapter = scripts / "sfp_input.py"
+    previous = scripts / "parse_sfp_mml.py"
+    custom = scripts / "parse_sfp_mml_local.py"
+    if (previous.is_file() and not custom.exists() and adapter.is_file()
+            and b'LOCAL_PARSER = SCRIPTS / "parse_sfp_mml.py"' in adapter.read_bytes()):
+        previous.rename(custom)
 
 
 def reject_link(path):
@@ -106,6 +117,7 @@ def install(parent, *, update=False):
         staging = Path(tmp) / NAME
         if update:
             shutil.copytree(destination, staging)
+            migrate_sfp_override(staging)
         for source, rel in managed_files():
             target = staging / rel
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -132,6 +144,8 @@ def main():
         print(f"安装未完成。{exc}", file=sys.stderr)
         return 1
     print(f"{NAME} 已就绪\n{folder}")
+    if (folder / "scripts/parse_sfp_mml_local.py").is_file():
+        print("DSP SFP 优先使用已安装的自定义脚本 scripts/parse_sfp_mml_local.py")
     return 0
 
 

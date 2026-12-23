@@ -66,7 +66,7 @@ def _generic(tables, texts, endpoint, excluded):
     return selected
 
 
-def extract_port(record, side="bbp"):
+def extract_port(record, side="bbp", *, require_wave=True):
     """Return independently confirmed fields and the text IDs supporting or disputing them."""
     side = side.lower()
     if side not in _ENDPOINTS:
@@ -114,6 +114,8 @@ def extract_port(record, side="bbp"):
         values = fields[key]
         if len(values) == 1:
             return next(iter(values))
+        if key == "wave" and not values and not require_wave:
+            return None
         issues.append(side.upper() + " " + label + ("标注冲突" if values else "缺少可确认的标注"))
 
     board, index = unique("board", "柜框槽"), unique("index", "端口")
