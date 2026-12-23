@@ -1,4 +1,4 @@
-"""Exercise BBP text selection with synthetic SVGs and records only."""
+"""Exercise BBP and RRU text selection with synthetic SVGs and records only."""
 import sys
 import tempfile
 import unittest
@@ -14,12 +14,12 @@ with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
     from verify_svg import inspect_files
 
 
-def simple(svg):
+def simple(svg, side="bbp"):
     with tempfile.TemporaryDirectory() as folder, patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
         path = Path(folder) / "BBP_7-7-7-7_1666nm.svg"
         path.write_text(f'<svg xmlns="http://www.w3.org/2000/svg">{svg}</svg>', encoding="utf-8")
         record = inspect_files([path], None)[1]["F1"]
-    return extract_port(record)
+    return extract_port(record, side)
 
 
 def bound(*labels):
@@ -34,6 +34,51 @@ def bound(*labels):
 
 
 class PortEvidenceTests(unittest.TestCase):
+    def test_bound_endpoints_are_measured_independently(self):
+        texts = {
+            "T1": dict(text="0-0-1-0"), "T2": dict(text="1331"),
+            "T3": dict(text="0-64-0"), "T4": dict(text="2"), "T5": dict(text="1271"),
+            "T6": dict(text="1550", hidden=True), "T7": dict(text="1490"),
+            "T8": dict(text="BBP 0-0-1-5 1550nm"),
+        }
+        nodes = dict(N1=dict(kind="bbp", texts=["T1", "T2"]),
+                     N2=dict(kind="mux", texts=["T7"]),
+                     N3=dict(kind="rru", texts=["T3", "T4", "T5", "T6", "T7", "T8"]))
+        record = dict(tables=dict(nodes=nodes, texts=texts))
+        self.assertEqual(extract_port(record), dict(port="0-0-1-0", wavelength="1331",
+                                                    evidence=["T1", "T2"], issues=[]))
+        self.assertEqual(extract_port(record, "rru"), dict(port="0-64-0-2", wavelength="1271",
+                                                          evidence=["T3", "T4", "T5"], issues=[]))
+        del nodes["N3"]
+        result = extract_port(record, "rru")
+        self.assertEqual((result["port"], result["wavelength"], result["evidence"]), (None, None, []))
+        self.assertTrue(all(i.startswith("RRU ") for i in result["issues"]))
+        with self.assertRaises(ValueError):
+            extract_port(record, "mux")
+
+    def test_rru_generic_split_or_full_port(self):
+        svg = """<g id="bbp"><text>3-2-1-0</text><text>1331</text></g>
+                 <g id="mux"><text>1271</text><text>1351</text></g>
+                 <g id="rru"><text>0-64-0</text><text>端口号：2</text>
+                 <text>波长：1271nm</text><text display="none">1550</text></g>"""
+        self.assertEqual(simple(svg, "RRU"), dict(port="0-64-0-2", wavelength="1271",
+                                                  evidence=["T005", "T006", "T007"], issues=[]))
+        self.assertEqual(simple('<text>BBP 3-2-1-0 1331</text>'
+                                '<text>RRU侧 0/64/0/2 1271 nm</text>', "rru"),
+                         dict(port="0-64-0-2", wavelength="1271", evidence=["T002"], issues=[]))
+
+    def test_no_inference_for_missing_or_ambiguous_rru(self):
+        for svg in ('<text>BBP 3-2-1-0 1331</text><g id="mux"><text>1271</text></g>',
+                    '<g id="mux"><text>RRU 0-64-0-2 1271 nm</text></g>',
+                    '<g id="bbp"><text>RRU 0-64-0-2 1271 nm</text></g>',
+                    '<g class="rru"><text>0-64-0</text></g><g class="rru">'
+                    '<text>2</text><text>1351</text></g>',
+                    '<g display="none"><text>RRU 0-64-0-2 1271 nm</text></g>'):
+            with self.subTest(svg=svg):
+                result = simple(svg, "rru")
+                self.assertEqual((result["port"], result["wavelength"]), (None, None))
+                self.assertIn("RRU", result["issues"][0])
+
     def test_visible_bound_labels_only(self):
         self.assertEqual(bound("3-2-1", "0", "1470"),
                          dict(port="3-2-1-0", wavelength="1470",

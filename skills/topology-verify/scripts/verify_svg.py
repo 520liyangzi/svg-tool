@@ -184,7 +184,7 @@ def summarize(doc, data, catalog, full=False):
     return "OTDR", dumps(context) + "\n" + text, graph
 
 
-def inspect_files(paths, group, full=False, *, tolerate_bad_svg=False):
+def inspect_files(paths, group, full=False, *, tolerate_bad_svg=False, file_refs=None):
     # Snapshot queries do not import the SVG parser or report generators.
     from scan import Inspector, Source, resolve_group, scope_data
     from otdr_routes import catalog_for, restrict_dialogs
@@ -207,7 +207,7 @@ def inspect_files(paths, group, full=False, *, tolerate_bad_svg=False):
     catalog = catalog_for([doc for _,_,doc,_ in prepared if doc is not None])
     summaries, records = [], {}
     for i,(path,version,doc,data) in enumerate(prepared, 1):
-        ref = f"F{i}"
+        ref = file_refs[i-1] if file_refs is not None else f"F{i}"
         if doc is None:
             summaries.append(f"[{ref}] INVALID {path.name} 无法解析 SVG")
             records[ref] = dict(source=str(path), stamp=version, file=path.name, sha256=None,

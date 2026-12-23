@@ -138,9 +138,9 @@ Windows 默认安装到 `%USERPROFILE%\.agents\skills\topology-verify`，其他�
 
 ### OTDR 多端口目录验收
 
-给 CodeAgent 一句话就能验这一批图。已配置的绘图规则继续复用。
+给 CodeAgent 一个目录。它会先列出端口和文件，询问本次要验的 BBP、对应 RRU、目标图和波长对规则。
 
-> 请用 topology-verify 验证 D:\OTDR\case01，按端口核对支持情况、波长和图数，给出光路明细适用范围及异常。
+> 请用 topology-verify 验证 D:\OTDR\case01，先列端口让我选，按我的配对和知识库验图。
 
 **首次接入 DSP SFP**　把自己的单文件 Python 解析器存为工程下的 `local/parse_sfp_mml.py`，再执行 `python install_skill.py`。该目录已被 Git 忽略。脚本收到一个 UTF-8 回显文件的绝对路径，60 秒内将 JSON 写入标准输出，日志写到标准错误。工具只调用已安装的脚本或工程本地脚本，不执行验图目录里的代码。下面是一种可用的输出。
 
@@ -160,10 +160,18 @@ Windows 默认安装到 `%USERPROFILE%\.agents\skills\topology-verify`，其他�
 python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01"
 ```
 
-- 按 SFP 端口去重，核对每个支持端口是否恰好一张图，提示缺图、重复、不支持却绘图、端口不明和波长差异。仅用 BBP 侧的端口文字匹配，可识别分开绘制的柜框槽与端口号。图号 F1、F2 只作取证索引。
-- 所有支持 OTDR 且唯一匹配的端口默认共用本次 DSP OPTPATHQUALITYDET。命令头带端口号也不限制范围。工具只输出一份探测数据，相同的实图摘要行可复用。原有 `--shared` 仍兼容。只核对指定端口的链路时加 `--port 0-0-1-0`，所有图的端口和波长检查仍保留。
-- 上下行预期只推导一次。连接器显示名称由 AI 依据各端口的 SFP 波长和已审核的绘图规则逐节点核对。命中彩光命名规则时，要求完整显示“合分波器或连接器”。图中实际波长画错时仍以 SFP 波长为准。摘要中的 [T编号] 指向可见文字，图标模板不能证明名称，未找到唯一标注时列待确认。
-- 每份回显仅解析一次，所有图一次批量取证。目录模式的快照另含筛选后的摘要页，保留 30 分钟，不含原始回显。每页最多 3800 字节。用 `verify_case.py --page TOKEN 2` 读取下一页，用下文的 `verify_svg.py --details` 一次补查多图，均复用同一编号。`--no-cache` 只给首轮节选，不写快照。
+清单用 P1、P2 等标识端口，用 F1、F2 等标识图。DSP SFP 本身无法说明角色和配对。可直接回答“只验 P1 → P4 的 F1，波长对规则按知识库”。一张图、一对端口时可以省略图号。5 个口支持探测，只验其中一个时只核对该图。其余 4 个不会报缺图，也不用说明其余端口关系。
+
+在命令行用清单首行的编号替换 TOKEN，示例中的端口按 BBP、RRU 顺序给出。每个参数组最后可以指定文件编号。也可用完整端口号代替 P 编号。
+
+```bash
+python -B skills/topology-verify/scripts/verify_case.py --resume TOKEN --pair P1 P4 F1
+python -B skills/topology-verify/scripts/verify_case.py --resume TOKEN --pair P1 P4 F1 --pair P2 P5 F2
+```
+
+- 指定图号后只解析目标图。若多图未指定图号，则用已确认的 BBP 端口匹配实图，不按波长或文件顺序猜测。若只知道 BBP，可明确用 `--port P1` 单独核对已知部分，对端及波长对待确认。
+- 本次选择的图共用一份光路结果。命令头不会限制范围，原有 `--shared` 参数也不再自动选中全部端口。只推导一次预期链路。分别从 SFP 获取 BBP 和 RRU 波长，核对图中两端端口与波长，再由 AI 依据用户确认的规则和知识库判断波长组合及各连接器名称。命中彩光命名规则的节点应完整显示“合分波器或连接器”。
+- 清单与验图结果使用不同快照，保留 30 分钟，不保存原始回显。确认后用清单编号继续，不重复调用 SFP 解析器。每页最多 3800 字节，用 `verify_case.py --page TOKEN 2` 翻页。补查 `verify_svg.py --details` 时使用**验图结果**编号。禁止缓存时加 `--no-cache`，确认后直接给目录和 `--pair`，会重新读取 SFP。
 
 ### 单独验证 OTDR 光路
 

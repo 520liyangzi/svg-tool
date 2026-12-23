@@ -1,9 +1,12 @@
-"""Extract the visible BBP port and wavelength from one verify_svg record."""
+"""Read visible BBP or RRU labels without inferring a port pairing."""
 import re
 
 
-_BBP = re.compile(r"(?<![a-z])bbp(?![a-z])(?:\s*侧)?", re.I)
-_OTHER = re.compile(r"rru|mux|合分波器|诊断|dialog", re.I)
+_ENDPOINTS = {
+    side: (re.compile(rf"(?<![a-z]){side}(?![a-z])(?:\s*侧)?", re.I),
+           re.compile(rf"{opposite}|mux|合分波器|诊断|dialog", re.I))
+    for side, opposite in (("bbp", "rru"), ("rru", "bbp"))
+}
 _VALUE = re.compile(
     r"(?<![0-9./-])(?:"
     r"(?:(?:端口号?|port|柜框槽)\s*[:：=]?\s*)?(?P<address>[0-9]{1,8}(?:\s*[-/]\s*[0-9]{1,8}){2,3})|"
@@ -13,16 +16,16 @@ _VALUE = re.compile(
     r")(?![0-9./-])", re.I)
 
 
-def _generic(tables, texts):
+def _generic(tables, texts, endpoint, excluded):
     """Use explicit group, icon or text labels. Never infer a side by position."""
     groups = tables.get("groups", {})
-    bbp, other = set(), set()
+    target, other = set(), set()
 
     def mark(owner, name):
-        if _OTHER.search(name):
+        if excluded.search(name):
             other.add(owner)
-        elif _BBP.search(name):
-            bbp.add(owner)
+        elif endpoint.search(name):
+            target.add(owner)
 
     for uid, row in groups.items():
         if not row.get("hidden"):
@@ -36,6 +39,8 @@ def _generic(tables, texts):
             while owner not in labeled and parents.get(owner):
                 owner = parents[owner]
             mark(owner, row["icon"])
+    # A text label cannot override an enclosing mux or the opposite device.
+    excluded_groups = other.copy()
     for row in texts.values():
         mark(row.get("group_uid"), row["text"])
 
@@ -44,42 +49,47 @@ def _generic(tables, texts):
             yield owner
             owner = parents.get(owner)
 
-    # Keep distinct BBP groups separate, even if each shows only half the label.
-    roots = {g for g in bbp if bbp.isdisjoint(ancestors(parents.get(g)))}
+    # Keep distinct endpoint groups separate, even if each shows only half the label.
+    roots = {g for g in target if target.isdisjoint(ancestors(parents.get(g)))}
     if len(roots) > 1:
         return None
+    excluded_groups.update(other - target)
     selected = set()
     for uid, row in texts.items():
         owner = row.get("group_uid")
         path = set(ancestors(owner)) if owner else {None}
-        if path & bbp and not path & other:
+        if path & target and not path & other:
             selected.add(uid)
-        elif _BBP.search(row["text"]) and not (path & (other - bbp)):
+        elif endpoint.search(row["text"]) and not path & excluded_groups:
             # A flat group may contain labels for several devices.
             selected.add(uid)
     return selected
 
 
-def extract_port(record):
+def extract_port(record, side="bbp"):
     """Return independently confirmed fields and the text IDs supporting or disputing them."""
+    side = side.lower()
+    if side not in _ENDPOINTS:
+        raise ValueError("端点类型必须是 BBP 或 RRU")
+    endpoint, excluded = _ENDPOINTS[side]
     tables = record["tables"]
     texts = {uid:r for uid,r in tables["texts"].items() if not r.get("hidden")}
     nodes = list(tables.get("nodes", {}).values())
-    bbp = [n for n in nodes if n["kind"] == "bbp"]
-    if bbp:
-        shared = {t for n in nodes if n["kind"] != "bbp" for t in n["texts"]}
-        scope = set(bbp[0]["texts"]) - shared if len(bbp) == 1 else None
+    if nodes:
+        matches = [n for n in nodes if n["kind"] == side]
+        shared = {t for n in nodes if n["kind"] != side for t in n["texts"]}
+        scope = {t for n in matches for t in n["texts"]} - shared if len(matches) <= 1 else None
     else:
-        scope = _generic(tables, texts)
+        scope = _generic(tables, texts, endpoint, excluded)
     if scope is None:
-        return dict(port=None, wavelength=None, evidence=[], issues=["多个 BBP，归属待确认"])
+        return dict(port=None, wavelength=None, evidence=[], issues=[f"多个 {side.upper()}，归属待确认"])
 
     fields = dict(board=set(), index=set(), wave=set())
     evidence, issues = [], []
     for uid, row in texts.items():
-        if uid not in scope or _OTHER.search(row["text"]):
+        if uid not in scope or excluded.search(row["text"]):
             continue
-        text = _BBP.sub(" ", " ".join(row["text"].split()))
+        text = endpoint.sub(" ", " ".join(row["text"].split()))
         if _VALUE.sub("", text).strip(" \t\n\r,，;；:：=()（）/"):
             continue
         for m in _VALUE.finditer(text):
@@ -104,7 +114,7 @@ def extract_port(record):
         values = fields[key]
         if len(values) == 1:
             return next(iter(values))
-        issues.append("BBP " + label + ("标注冲突" if values else "缺少可确认的标注"))
+        issues.append(side.upper() + " " + label + ("标注冲突" if values else "缺少可确认的标注"))
 
     board, index = unique("board", "柜框槽"), unique("index", "端口")
     return dict(port=board + "-" + index if board and index else None,
