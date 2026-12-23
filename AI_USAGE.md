@@ -6,7 +6,16 @@
 - 未给验图范围时只列清单，不主动追问或猜测配对。用户随后指定时用 `verify_case.py --resume TOKEN --pair P1 0-200-0-0 F1` 继续。RRU 可直接用清单以外的完整地址。
 - RRU 无记录或波长为空时仍核对已知端口、BBP 波长与链路，跳过 RRU 波长检查，不报缺失。两端波长都有时分别核对。只验选定的图，共用一份探测结果，预期链路只推导一次。依据可用波长和已审核规则分别核对连接器名称。
 
-单独提供 DSP OPTPATHQUALITYDET 时，把文件路径直接交给脚本。业务事实只取本次解析 JSON 的 retCode、downlinkNodes、uplinkNodes、downlinkDiagnosis 和 uplinkDiagnosis，禁止从实图补预期。先按规则推导链路，再用 verify_svg.py 的摘要核对。仅有差异或规则所需字段缺失时才合并编号，使用同一快照一次补查。验收默认不查 Java，只有复杂坐标且已获许可时可以查看对应计算方法。
+单独提供 DSP OPTPATHQUALITYDET 时，把文件路径直接交给脚本。业务事实只取本次解析 JSON 的 retCode、downlinkNodes、uplinkNodes、downlinkDiagnosis 和 uplinkDiagnosis，禁止从实图补预期。先按规则推导链路，再用 verify_svg.py 的摘要核对。仅在有差异或规则缺证据时合并编号，使用同一快照补查。验收默认不查 Java，只有复杂坐标且已获许可时可以查看对应计算方法。
+
+补查必须指定 `--only`、`--fields` 和 `--max-bytes 3800`。只查需要核对的具体字段，禁止拉整条事件的 data 或整个弹窗。例子中只核对诊断表的位置和状态。
+
+```bash
+python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN D01 D02 --only diagnostics --fields "direction,rows[].position,rows[].status" --max-bytes 3800
+python -B skills/topology-verify/scripts/verify_svg.py --next CURSOR
+```
+
+小结果直接核对。大结果先核对本页 items，再用本页 next 字符串替换 CURSOR 自动继续。若 next 为数字，在原查询追加或替换 `--page N`。按 path 合并字段，按 start 还原数组或文本。核对页码连续，读到 complete 为 true 且 next 为空。超限不能成为跳过验证、判定待确认或要求用户翻页的理由。
 
 ## 手动排查
 

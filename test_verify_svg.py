@@ -135,7 +135,9 @@ class VerifySvgTests(unittest.TestCase):
         token = output.splitlines()[0].split()[1]
         too_large = self.details(token, "events", "--max-bytes", "512")
         self.assertFalse(too_large["complete"])
-        self.assertEqual(too_large["status"], "PARTIAL")
+        self.assertEqual(too_large["page"], 1)
+        self.assertTrue(too_large["items"])
+        self.assertTrue(too_large["next"])
         small = self.details(token, "EV001", "--only", "events", "--fields", SHOW, "--max-bytes", "512")
         self.assertIs(small["F1"]["events"]["EV001"][SHOW], True)
 

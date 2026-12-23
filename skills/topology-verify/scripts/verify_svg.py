@@ -12,14 +12,13 @@ import time
 from xml.etree import ElementTree as ET
 import zipfile
 
+import detail_pages
+from detail_pages import dumps
+
 TTL_SECONDS = 1800
 PREFIX = "topology-verify-v1-"
 TABLES = ("nodes", "icons", "texts", "events", "links", "shapes", "groups", "checks", "diagnostics")
 MAX_SUMMARY = 3800  # Total stdout bytes, including the token and all files.
-
-
-def dumps(value):
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
 def stamp(path):
@@ -27,10 +26,10 @@ def stamp(path):
     return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
 
-def snapshot_path(token):
+def snapshot_path(token, suffix=".json"):
     if not re.fullmatch("[a-f0-9]{32}", token):
         raise ValueError("快照编号无效")
-    return Path(tempfile.gettempdir()) / (PREFIX + token + ".json")
+    return Path(tempfile.gettempdir()) / (PREFIX + token + suffix)
 
 
 def save_snapshot(records, *, case=None):
@@ -38,8 +37,8 @@ def save_snapshot(records, *, case=None):
     path = snapshot_path(token)
     now = time.time()
     # Never touch anything except our own expired snapshots.
-    for p in path.parent.glob(PREFIX + "*.json"):
-        if not re.fullmatch(PREFIX + r"[a-f0-9]{32}\.json", p.name):
+    for p in path.parent.glob(PREFIX + "*"):
+        if not re.fullmatch(PREFIX + r"[a-f0-9]{32}\.(?:json|pages)", p.name):
             continue
         try:
             st = p.lstat()
@@ -62,21 +61,29 @@ def save_snapshot(records, *, case=None):
     return token
 
 
+def check_inputs(created, inputs, *, snapshot_file=None):
+    if time.time() - created > TTL_SECONDS:
+        if snapshot_file is not None:
+            snapshot_file.unlink(missing_ok=True)
+        raise ValueError("快照已过期，请重新提取摘要")
+    for source, version in inputs.items():
+        if stamp(Path(source)) != version:
+            raise ValueError("输入已变化，请重新验图")
+
+
+def snapshot_inputs(snapshot):
+    inputs = {item["source"]: item["stamp"] for item in snapshot["files"].values()}
+    inputs.update(snapshot.get("case", {}).get("inputs", {}))
+    return inputs
+
+
 def load_snapshot(token, *, include_case=False):
     path = snapshot_path(token)
     if not path.is_file() or path.is_symlink():
         raise ValueError("找不到快照，请重新提取摘要")
     snapshot = json.loads(path.read_text(encoding="utf-8"))
-    if time.time() - snapshot["created"] > TTL_SECONDS:
-        path.unlink(missing_ok=True)
-        raise ValueError("快照已过期，请重新提取摘要")
     # A second command checks metadata only. Never open or parse the source again.
-    for idx, item in snapshot["files"].items():
-        if item["stamp"] != stamp(Path(item["source"])):
-            raise ValueError(idx + " 原文件已变化，请重新提取摘要")
-    for source, version in snapshot.get("case", {}).get("inputs", {}).items():
-        if stamp(Path(source)) != version:
-            raise ValueError("目录输入已变化，请重新验图")
+    check_inputs(snapshot["created"], snapshot_inputs(snapshot), snapshot_file=path)
     return snapshot if include_case else snapshot["files"]
 
 
@@ -221,22 +228,39 @@ def inspect_files(paths, group, full=False, *, tolerate_bad_svg=False, file_refs
     return summaries, records
 
 
+MISSING = object()
+
+
+def lookup(row, field):
+    for key in field.split("."):
+        if isinstance(row, dict) and key in row:
+            row = row[key]
+        elif isinstance(row, list) and key.isdecimal() and int(key) < len(row):
+            row = row[int(key)]
+        else:
+            return MISSING
+    return row
+
+
 def project(row, fields):
     if not fields:
         return row
-    # The enclosing dictionary already names the UID. Missing paths stay absent.
-    result = {}
+    # A projection such as rows[].status keeps the original row order and indices.
+    result, arrays = {}, {}
     for field in fields:
-        part = row
-        for key in field.split("."):
-            if isinstance(part, dict) and key in part:
-                part = part[key]
-            elif isinstance(part, list) and key.isdecimal() and int(key) < len(part):
-                part = part[int(key)]
-            else:
-                break
+        name, wildcard, child = field.partition("[].")
+        if wildcard:
+            if not name or not child or name in fields:
+                raise ValueError("请指定数组子字段，如 rows[].status，不要同时选择整个数组")
+            arrays.setdefault(name, []).append(child)
         else:
-            result[field] = part
+            value = lookup(row, name)
+            if value is not MISSING:
+                result[name] = value
+    for name, columns in arrays.items():
+        values = lookup(row, name)
+        if isinstance(values, list):
+            result[name] = [project(item, columns) for item in values]
     return result
 
 
@@ -302,47 +326,99 @@ def details(records, selectors, only=None, fields=None):
     return result
 
 
+def emit_details(result, args, snapshot):
+    output = dumps(result)
+    budget = args.max_bytes or (MAX_SUMMARY if args.page is not None or args.all_pages else None)
+    if not budget or len(output.encode()) + 1 <= budget:
+        if args.page not in (None, 1):
+            raise ValueError("补查页码无效")
+        print(output)
+        return
+    batches = detail_pages.paginate(result, budget)
+    total = len(batches)
+    if args.all_pages:
+        for number, batch in enumerate(batches, 1):
+            print(detail_pages.render_page(batch, number, total))
+        return
+    number = args.page if args.page is not None else 1
+    if not 1 <= number <= total:
+        raise ValueError("补查页码无效")
+    token = None
+    if snapshot is not None and args.page is None and not args.no_cache:
+        # Project and split once. Next reads seek directly to the requested batch.
+        token = secrets.token_hex(16)
+        try:
+            inputs = snapshot_inputs(snapshot)
+            parent = snapshot_path(args.details)
+            inputs[str(parent)] = stamp(parent)
+            detail_pages.save_pages(snapshot_path(token, ".pages"), batches, snapshot["created"], inputs)
+        except OSError:
+            # Read-only environments can repeat the identical selection with --page N.
+            token = None
+    print(detail_pages.render_page(batches[number-1], number, total, token))
+
+
 def main():
-    p = argparse.ArgumentParser(description="优先输出 OTDR 链路摘要，按需一次补查多个对象")
-    p.add_argument("targets", nargs="+", help="SVG 或单图 ZIP。补查时为节点、图元、事件等编号或分类")
+    p = argparse.ArgumentParser(description="优先输出 OTDR 链路摘要，按需选择字段并自动分批补查")
+    p.add_argument("targets", nargs="*", help="SVG 或单图 ZIP。补查时为节点、图元、事件等编号或分类")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--details", metavar="TOKEN", help="只读取本次快照，可同时指定多个编号")
-    mode.add_argument("--select", metavar="IDS", help="无法保存快照时，将多个编号以逗号分隔，一次取齐")
+    mode.add_argument("--select", metavar="IDS", help="无法保存快照时，将多个编号以逗号分隔")
+    mode.add_argument("--next", metavar="CURSOR", help="使用上批返回的 next 字符串读取下一批")
+    paging = p.add_mutually_exclusive_group()
+    paging.add_argument("--page", type=int, help="无分页缓存时，按原选择读取指定页")
+    paging.add_argument("--all-pages", action="store_true", help="供本地程序一次读取全部批次，每行一个 JSON")
     p.add_argument("--group", help="仅验证指定的分组及其子树")
-    p.add_argument("--no-cache", action="store_true", help="只输出摘要，不落盘")
+    p.add_argument("--no-cache", action="store_true", help="不写入新快照或补查分页")
     p.add_argument("--full", action="store_true", help="人工排查时展开原版长摘要")
     p.add_argument("--max-bytes", type=int, help="限制摘要或补查输出的 UTF-8 字节数，至少 512")
     p.add_argument("--only", help="只回传指定分类，如 events,texts")
-    p.add_argument("--fields", help="按 UID 只回传逗号分隔的字段路径")
+    p.add_argument("--fields", help="按 UID 只回传逗号分隔的字段路径，数组可用 rows[].status")
     args = p.parse_args()
+    if args.next is not None:
+        if (args.targets or args.group or args.no_cache or args.only or args.fields or args.full
+                or args.page is not None or args.all_pages or args.max_bytes is not None):
+            p.error("--next 只接收游标，自动沿用原查询和字节上限")
+    elif not args.targets:
+        p.error("请提供 SVG 文件或补查编号")
+    if (args.page is not None or args.all_pages) and not (args.details or args.select):
+        p.error("--page 和 --all-pages 仅用于 --details 或 --select")
     if args.full and (args.details or args.select or args.max_bytes is not None):
         p.error("--full 仅用于不限制字节数的摘要")
     if args.max_bytes is not None and args.max_bytes < 512:
         p.error("--max-bytes 至少为 512")
-    if args.details and (args.group or args.no_cache):
-        p.error("补查沿用原始范围，无需 --group 或 --no-cache")
+    if args.details and args.group:
+        p.error("补查沿用原始范围，无需 --group")
     if (args.only or args.fields) and not (args.details or args.select):
         p.error("--only 和 --fields 用于 --details 或 --select")
+    for option in ("only", "fields"):
+        raw = getattr(args, option)
+        if raw is not None:
+            values = list(dict.fromkeys(item.strip() for item in raw.split(",")))
+            if "" in values:
+                p.error(f"--{option} 不能包含空项")
+            setattr(args, option, values)
     try:
+        if args.next is not None:
+            print(detail_pages.read_page(args.next, snapshot_path, check_inputs))
+            return 0
+        snapshot = None
         if args.details:
-            records = load_snapshot(args.details)
+            snapshot = load_snapshot(args.details, include_case=True)
+            records = snapshot["files"]
         else:
             summaries, records = inspect_files(args.targets, args.group, args.full)
         if args.details or args.select:
             keys = args.targets if args.details else [args.select]
-            output = dumps(details(records, keys, args.only.split(",") if args.only else None,
-                                   args.fields.split(",") if args.fields else None))
-            if args.max_bytes and len(output.encode()) + 1 > args.max_bytes:
-                output = dumps({"complete":False,"status":"PARTIAL","bytes":len(output.encode()),
-                                "reason":"所选明细超出预算，未展示。不能据此判定通过。"})
-            print(output)
+            result = details(records, keys, args.only, args.fields)
+            emit_details(result, args, snapshot)
         else:
             token = None
             if not args.no_cache:
                 try:
                     token = save_snapshot(records)
                 except OSError:
-                    print("未保存临时快照，必要时用 --select 一次补查。", file=sys.stderr)
+                    print("未保存临时快照，必要时用 --select 按字段补查。", file=sys.stderr)
             print(render(summaries, token, None if args.full else args.max_bytes or MAX_SUMMARY))
     except (ValueError, OSError, ET.ParseError, zipfile.BadZipFile, RuntimeError, OverflowError,
             KeyError, TypeError, AttributeError, IndexError) as exc:

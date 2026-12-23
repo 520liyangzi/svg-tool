@@ -107,6 +107,27 @@ class CaseTests(unittest.TestCase):
         self.assertIn("已变化", self.run_cli("--page", token, "1", expected=2))
         self.assertIn("已变化", self.run_cli("--details", token, "F1:N01", details=True, expected=2))
 
+    def test_detail_pages_keep_selected_scope_and_require_original_sfp(self):
+        self.draw("a.svg", 1)
+        self.draw("b.svg", 2)
+        token, _ = self.summary(*pairs(1), "F1")
+        raw = self.run_cli("--details", token, "F1:events", "--only", "events", "--fields",
+                           "owner,type,key,label,data.id,data.toggleDesc.filterValue,data.messageTipDesc.defaultShow",
+                           "--max-bytes", "512", details=True)
+        first = json.loads(raw)
+        self.assertIsInstance(first["next"], str)
+        self.assertGreaterEqual(first["pages"], 2)
+        for number in range(1, first["pages"] + 1):
+            self.assertLessEqual(len(raw.encode()), 512)
+            self.assertNotIn('"F2"', raw)
+            page = json.loads(raw)
+            self.assertEqual(page["page"], number)
+            self.assertEqual(page["complete"], number == first["pages"])
+            if not page["complete"]:
+                raw = self.run_cli("--next", page["next"], details=True)
+        self.ports((1, 1351, True))
+        self.assertIn("已变化", self.run_cli("--next", first["next"], details=True, expected=2))
+
     def test_shared_nodes_preserve_per_port_labels_and_sfp_wavelength(self):
         # The same displayed wave must not overwrite either SFP fact or the SVG labels.
         self.ports((1, 1331, True), (2, 1351, True))

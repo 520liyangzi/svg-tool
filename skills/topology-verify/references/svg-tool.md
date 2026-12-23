@@ -18,29 +18,42 @@ python -B "<S>/scripts/verify_case.py" --resume TOKEN --pair P1 P4 F2 --pair P3 
 
 RRU 可不在清单内，直接用用户给的完整端口。RRU 不支持探测、未查询到、没有波长均不影响 BBP 验图。配对行中 `["1291",null]` 表示只核对 BBP 波长，仍检查已指定的 RRU 端口。两端波长都有时按 BBP → RRU 顺序比对。不要用图上波长补值。只验选中范围，多个支持端口仅选一个时应核图数为 1。相同摘要行可复用，补查时使用当前图号。
 
-同一张图可同时出现“合分波器或连接器”和“连接器”。先用本次选择的端口、可用波长和已审核规则定位适用节点，再逐个核对完整名称，不能做子串匹配或整图替换。“名称待确认”时按需一次查 `--only nodes,texts --fields kind,captionId,captionRefs,text,hidden`。图标名称、合分波器上的数字和隐藏文字均不能证明显示名称。
+同一张图可同时出现“合分波器或连接器”和“连接器”。先用本次选择的端口、可用波长和已审核规则定位适用节点，再逐个核对完整名称，不能做子串匹配或整图替换。“名称待确认”时按需合并查 `--only nodes,texts --fields kind,captionId,captionRefs,text,hidden`。图标名称、合分波器上的数字和隐藏文字均不能证明显示名称。
 
 目录模式每页最多 3800 字节，PAGE 表示摘要分页，PARTIAL 表示单项节选。补查用下方同一套命令，多个文件一并给出图号，如 `F1:T001 F2:T003`。只有本轮范围内的图能补查。仅当本次目录内输入改变或快照失效时重新提取。
 
-## 一次获取所需证据
+## 按规则选字段
 
-在核对完整份摘要后，把疑点和缺字段去重合并。每次调用可混用节点、图元、事件、文字、分组及分类。多图时每个选择器都加 F1: 或 F2:。
+先用摘要验证。只合并证据不足的对象，使用 `--only` 限定分类、`--fields` 选最终字段。多个对象同类同字段合成一条命令。每张图内编号独立，多图必须给每个编号加图号，如 `F1:EV003 F2:EV003`。EV 编号由解析顺序决定，不能假定 EV003 总是某类按钮。
+
+| 需要核对 | 对象与分类 | 可选字段，按规则取子集 |
+|---|---|---|
+| 事件类型和绑定 | EV 或 N，events | `type,owner,key` |
+| 按钮动作和禁用状态 | EV，events | `data.buttonDesc.action.type,data.buttonDesc.disable` |
+| 气泡内容和图标 | EV，events | `data.messageTipDesc.text,data.messageTipDesc.icon.data-icon` |
+| 提示与切换联动 | N，events | `data.id,data.toggleDesc.filterValue,data.messageTipDesc.defaultShow,data.toggleDesc.defaultActive` |
+| 弹窗表位置与状态 | D，diagnostics | `direction,rows[].position,rows[].status` |
+| 图元和坐标 | E 或 N，icons | `dataIcon,templateSource,bbox` |
+| 连接端点和箭头 | L，links | `start,end,attrs.marker-start,attrs.marker-end` |
+| 分组关系 | G，groups | `group.label,group.parent` |
 
 ```bash
-python -B "<V>" --details TOKEN N02 N05 EV003 --only events --fields owner,data.id,data.toggleDesc.filterValue --max-bytes 3800
-python -B "<V>" --details TOKEN F1:N02 F2:N03 --only icons,texts --fields dataIcon,templateSource,bbox,text,anchor --max-bytes 3800
-python -B "<V>" --details TOKEN G002 --only groups --fields group.label,group.stats --max-bytes 3800
-python -B "<V>" --details TOKEN events --only events --fields type,owner,data.messageTipDesc.defaultShow,data.toggleDesc.defaultActive --max-bytes 3800
+python -B "<V>" --details TOKEN F1:EV003 F2:EV003 --only events --fields owner,data.buttonDesc.action.type,data.buttonDesc.disable --max-bytes 3800
+python -B "<V>" --details TOKEN D01 D02 --only diagnostics --fields "direction,rows[].position,rows[].status" --max-bytes 3800
 ```
 
-- N 关联对应图元、文字、路径和节点级事件。查全局按钮直接用 EV 编号。G 可查分组及直属绑定，分组的 children 指向直属子对象。按名称不唯一时用 UID 或路径。跨层事件不能随意归给本组。
-- 分类有 nodes、icons、texts、links、shapes、events、groups、checks、diagnostics。分类作选择器表示该类全部行，适合检查漏画、额外节点和整类规则。--only 指定返回分类，--fields 指定逗号分隔的字段路径。分类不同、字段不同仍可一次取并集。数组用数字下标。不存在的字段省略，显式 null 和 false 保留。
-- 图上箭头看 links 的 `start,end,attrs.marker-start,attrs.marker-mid,attrs.marker-end`。线段方向本身不能证明箭头标记存在。
-- 摘要中未见标签不能证明事件内没有相关字段。只有规则要求时才补查相应对象。内嵌 SVG 或较长 data URI 保留签名，无法验证其原文则列待确认。diagnostics 仅作实图核对。
-- 首轮所有图共享 3800 字节。PARTIAL 表示节选，不能从未展示的行推断对象缺失。D01 等为图中弹窗表，只有规则要求时才查。补查始终带 --max-bytes 3800。补查仍超限或宿主只返回持久化文件时，列出未确认的部分并结束，不打开完整输出或快照文件。
+- N 关联对应图元、文字、路径和节点级事件。全局按钮直接用 EV 编号。无法确定编号时才按分类查必要字段，例如 `events --only events --fields type,owner,key` 获取索引。禁止拉取整个 `data`、弹窗对象或所有明细。没有 D 编号时先查按钮的 `tables` 拿表路径和行数，再按实际路径取列。
+- 分类有 nodes、icons、texts、links、shapes、events、groups、checks、diagnostics。多个分类或字段用逗号隔开。数组可用 `rows.0.status` 查首行，或 `"rows[].status,rows[].loss"` 只取这两列，结果中的 rows 保留原行序。缺失字段省略，显式 null 和 false 保留。内嵌图只保留签名及可提取信息。diagnostics 是图上内容，不能补业务预期。
+
+## 自动处理补查分页
+
+1. `--max-bytes 3800` 是单页上限。小结果仍按图号、分类、编号返回。大结果第一页就包含证据，绝不因超限放弃。按 `page`、`pages` 检查连续性，逐页核对并记录异常，不把已核过的长文本反复带入上下文。
+2. `next` 为字符串时，立即运行 `python -B "<V>" --next CURSOR`，用本页返回的字符串替换 CURSOR。每次只传最新游标，不再传文件、字段或预算。续页直接读取已筛选的一批，不重新解析图。数字 next 表示禁用缓存或分页缓存不可写，保持同一查询和预算，用 `--page N` 取该页。自动循环至末页，不能要求用户手动翻页。
+3. 每个 items 项的 path 依次定位图号、分类、UID 或更深层字段。将 value 合并至该位置，不能覆盖同一对象前批的其他字段。path 中的数字是数组下标，含点的字段名按原名保留。带 start 的文本按字符偏移拼接，数组按行偏移合并，均从 0 开始。极长键名触发 `encoding=json` 时，按 start 合并文本后再解析为 JSON。
+4. 末页应当 `page=pages`、`complete=true`、`next=null`。只在已收齐所需证据后做最终判断。宿主折叠或截断时保留相同快照，缩小字段或单页上限后重取，最低 512 字节。快照失效须按原范围重新提取，不能混用两次结果。仅报告仍然缺失的具体证据或实际读取错误。
 
 ## 范围和快照
 
-- 仅用户明确指定分组时给首次命令加 --group G006 或完整路径。整图需覆盖所有适用层和组外内容。同组统计已含下级，不重复累加。现有快照已固定范围，补查无需再次指定。
-- 快照保存 SVG 证据和源文件标识，目录模式还保存筛选后的清单或结果页，不保存原始回显。有效期 30 分钟。源文件变化、范围变化或过期时重新获取本轮摘要，禁止混用失效编号。
-- 禁止临时文件时首轮加 --no-cache。目录模式此时没有快照，确认后改用原目录加 `--pair`，使用完整端口号。缺项列待确认。独立 SVG 模式无快照且确需补查时，保持输入与分组不变，用 --select N02,N05,EV003 合并为一次提取，可配 --only 和 --fields。不能对每个对象重跑。
+- 用户明确指定分组时首轮加 `--group G006` 或完整路径。整图需覆盖所有适用层和组外内容。父组统计已含下级，不重复累加。补查不能改变原范围。
+- 源文件标识、SVG 证据、目录摘要和已选字段的分页仅在本地临时目录保存，补查沿用原快照 30 分钟有效期。输入变化后旧游标失效。
+- 禁止临时文件时首轮加 `--no-cache`。确需补查时保持原输入及分组，用 `--select N02,N05,EV003` 合并编号，仍要指定分类、字段和每页上限。目录模式无快照时按原目录及指定端口复查。禁止逐节点重跑。

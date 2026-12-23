@@ -199,15 +199,35 @@ python -B skills/topology-verify/scripts/verify_svg.py examples/verify/otdr/actu
    - 上下行节点表各自校验。结果个数匹配明细行数或不同 `nodeNumber` 的个数即可。例如 12 行含 9 个不同编号，声明 12 或 9 均保留全部 12 行。两者都不匹配时该表返回 `null`。
    - 诊断段按建议条数精确校验。字段归属由段标题决定，正文提及另一方向不能单独证明错位。缺段、缺计数或计数不符返回 `null`，明确 0 条返回 `[]`。
 2. 结合[示例规则](examples/verify/otdr/rules.md)推导预期。验证器只提取实际图的结构和事件，分排和共用图线均按 BBP 到 RRU 展示。弹窗中的测量位置沿发端累计，不能反推预期。图元缺标时，仅在本次输入里存在唯一匹配的已标模板时显示推定名称。多个图层不强行拼接。布局不支持时复用同一份解析结果，输出通用批量表。
-3. 首轮输出最多 3800 个 UTF-8 字节，多张图合计。默认包含关键事件开关，`S` 表示 defaultShow，`A` 表示 defaultActive，`1/0` 表示布尔 true/false，`?` 表示缺失或非布尔。示例中 3 个节点的 6 个开关可直接核完。出现 `PARTIAL` 代表有内容未展示，仅当规则仍缺证据时用首行 SNAPSHOT 后的编号替换 TOKEN，一次补查。不要让模型打开持久化的完整输出。
+3. 首轮输出最多 3800 个 UTF-8 字节，多张图合计。默认包含关键事件开关，`S` 表示 defaultShow，`A` 表示 defaultActive，`1/0` 表示布尔 true/false，`?` 表示缺失或非布尔。示例中 3 个节点的 6 个开关可直接核完。出现 `PARTIAL` 代表有内容未展示，仅当规则仍缺证据时用验图结果首行 SNAPSHOT 后的编号替换 TOKEN，合并需要的编号，只取需要验证的字段。不要让模型打开持久化的完整输出。
 
 ```bash
 python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN N01 N03 N05 --only events --fields owner,data.messageTipDesc.defaultShow,data.toggleDesc.defaultActive --max-bytes 3800
 ```
 
-[合成样例](examples/verify/otdr/actual.svg)故意将下行 BBP 的 defaultShow 和上行 RRU 的 defaultActive 设为 true，对应规则 4 的两处违规。使用 `--fields` 时，缺失字段省略，显式 null 或 false 原样保留。也可用 `--only icons,texts` 核对图标和文字。多图同时传入时，用 `F1:N02 F2:N05` 区分编号。补查时加 `--max-bytes` 可防止超长明细进入会话，超限只返回状态。人工排查时给首轮命令加 `--full` 可查看长摘要。
+[合成样例](examples/verify/otdr/actual.svg)故意将下行 BBP 的 defaultShow 和上行 RRU 的 defaultActive 设为 true，对应规则 4 的两处违规。使用 `--fields` 时，缺失字段省略，显式 null 或 false 原样保留。也可用 `--only icons,texts` 核对图标和文字。多图同时传入时，用 `F1:N02 F2:N05` 区分编号。人工排查时给首轮命令加 `--full` 可查看长摘要。
 
-单独调用 verify_svg.py 时，快照仅保存 SVG 证据和源文件标识，写入系统临时目录，30 分钟后失效，在下次创建快照时清理过期文件。源文件变化后须重新提取。禁止临时落盘时加 `--no-cache`，需要明细再加 `--select N01,N03,N05` 统一读取。更多用法见[批量取证说明](skills/topology-verify/references/svg-tool.md)。旧的 `scan.py --batch` 和 `otdr_routes.py --format ai` 可独立使用。静态验收不执行 MML 或实际点击。
+### 大事件和弹窗按字段分批补查
+
+`--only` 限定分类，`--fields` 限定字段。核对按钮动作无需取整份 `data`。弹窗优先查摘要中的 D 编号，`rows[].status` 只读每行的状态，`rows.0.status` 只查第一行。下面是两个独立的查询示例，编号请按实际摘要替换。
+
+```bash
+python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN EV003 --only events --fields owner,data.buttonDesc.action.type,data.buttonDesc.disable --max-bytes 3800
+python -B skills/topology-verify/scripts/verify_svg.py --details TOKEN D01 D02 --only diagnostics --fields "direction,rows[].position,rows[].status" --max-bytes 3800
+```
+
+`--max-bytes 3800` 限制每一批的 UTF-8 字节数，包含末尾换行。小结果保持原有 JSON 格式。大结果会直接返回第一批明细，CodeAgent 自动续查至末页，无需人工拆分编号、翻页或重跑整图。手动排查时使用返回的 next 字符串替换 CURSOR。
+
+```bash
+python -B skills/topology-verify/scripts/verify_svg.py --next CURSOR
+```
+
+- 每批 items 给出 path 和 value。同路径的对象按字段合并，数组和长文本按 start 从 0 开始的行下标或字符偏移还原。页码应连续，直到 `page=pages`、`complete=true`、`next=null`。缺少一页不能当作验证通过。
+- 本地程序可加 `--all-pages`，一次调用按行读取全部 JSON 批次。上限按行计算，不限制整段输出。给 AI 时使用默认的按页续查，避免把所有明细一次性塞入会话。
+- 系统临时目录只保存本轮快照及已选字段的分页。续页直接定位所需批次，沿用原快照的 30 分钟有效期，过期文件在创建新快照时清理。输入变化后旧游标失效。
+- 禁止临时落盘时首轮加 `--no-cache`，需要明细时用 `--select N01,N03,N05`。无缓存或分页缓存不可写时 next 为数字，保留原查询，追加或替换 `--page N`。此模式会重新计算查询，可用 `--all-pages` 一次读完。
+
+更多用法见[批量取证说明](skills/topology-verify/references/svg-tool.md)。旧的 `scan.py --batch` 和 `otdr_routes.py --format ai` 可独立使用。静态验收不执行 MML 或实际点击。
 
 ## 命令行与 AI 集成
 

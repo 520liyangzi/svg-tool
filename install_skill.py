@@ -13,7 +13,7 @@ RESOURCES = ("SKILL.md", "references/svg-tool.md", "scripts/scan.py",
              "scripts/parse_opt_path_mml.py", "scripts/parse_sfp_mml.py", "scripts/otdr_routes.py",
              "scripts/verify_case.py", "scripts/case_files.py",
              "scripts/sfp_input.py", "scripts/port_evidence.py", "scripts/port_scope.py",
-             "scripts/verify_svg.py", "agents/openai.yaml")
+             "scripts/verify_svg.py", "scripts/detail_pages.py", "agents/openai.yaml")
 # Keep a fixed allowlist. Never ship templates/topology.html, user data or history.
 MODULES = ("svg_tool.py", "reader.py", "inspector.py", "templates.py", "group_index.py",
            "group_svg.py", "geom.py", "compare.py", "report.py", "single.py")
