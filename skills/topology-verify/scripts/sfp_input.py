@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 from parse_opt_path_mml import COUNT
-from parse_sfp_mml import COLUMNS, is_header, parse_dsp_sfp, read_text
+from parse_sfp_mml import COLUMNS, EMPTY_WAVES, is_header, parse_dsp_sfp, read_text
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -27,6 +27,9 @@ SUPPORT = ("supportOtdr", "isSupportOtdr", "otdrSupported", "supportsOtdr", "otd
 
 def _key(value):
     return re.sub(r"[\s_-]", "", str(value).lower())
+
+
+WAVE_KEYS = {_key(name) for name in WAVE}
 
 
 def get(row, names):
@@ -95,8 +98,18 @@ def normalize(data):
         key = row_port(row)
         if not key:
             raise ValueError(f"SFP 第 {i} 条缺少完整的柜号、框号、槽号、端口号")
-        result.append(dict(port=key, wavelength=wavelength(get(row, WAVE)),
-                           supportOtdr=capability(get(row, SUPPORT))))
+        # Inspect aliases before key folding. A null alias must not hide an actual
+        # measurement, nor should JSON key order decide which MUX a pair selects.
+        waves = {wavelength(v) for k, v in item.items() if _key(k) in WAVE_KEYS
+                 and v is not None and str(v).strip().upper() not in EMPTY_WAVES}
+        record = dict(port=key, wavelength=None, supportOtdr=capability(get(row, SUPPORT)))
+        if row.get("invalidwavelength") is True or None in waves:
+            record["invalidWavelength"] = True
+        elif len(waves) > 1:
+            record["waveConflict"] = True
+        elif waves:
+            record["wavelength"] = waves.pop()
+        result.append(record)
     return result
 
 

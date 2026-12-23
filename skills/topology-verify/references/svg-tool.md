@@ -8,7 +8,7 @@ V 为本技能 scripts/verify_svg.py 的绝对路径。TOKEN 为摘要首行的�
 
 内置 `parse_sfp_mml.py` 支持中英文 DSP SFP 动态信息表，跳过不在位端口。原值只换算一次。可直接传入解析后的 JSON 数组，例如 `[{"cn-sn-rn-port":"0-0-4-0","waveLength":1291,"supportOtdr":true}]`。四段依次是柜、框、槽、端口，波长已为 nm。兼容旧版 port 和 wavelength 字段。禁止根据波长猜测 OTDR 能力。
 
-未指定范围，单图、单份探测且仅一个明确支持口，候选记录无冲突且其余端口明确不支持时默认进入 RESULT。只要清单加 `--inventory`。清单的 P 编号只表示 SFP 端口，F 编号只表示文件。用户提供配对或 BBP 后直接执行，不追问对端。首次已指定范围时将对应参数直接追加到目录命令。下列命令是清单之后的三种独立示例。
+未指定范围时先加 `--inventory`，一次询问要验的图、BBP 和 RRU。只要清单时不提问。用户明确要求自动选口时可省略该参数，单图且只有一个无冲突的支持口、其余明确不支持时自动进入 RESULT。清单的 P 编号只表示 SFP 端口，F 编号只表示文件。用户提供配对或 BBP 后直接执行，不追问对端。首次已指定范围时将对应参数直接追加到目录命令。下列命令是清单之后的三种独立示例。
 
 ```bash
 python -B "<S>/scripts/verify_case.py" --resume TOKEN --pair P1 0-200-0-0 F1
@@ -17,6 +17,19 @@ python -B "<S>/scripts/verify_case.py" --resume TOKEN --pair P1 P4 F2 --pair P3 
 ```
 
 RRU 可不在清单内，直接用用户给的完整端口。RRU 不支持探测、未查询到、没有波长均不影响 BBP 验图。配对行中 `["1291",null]` 表示只核对 BBP 波长，仍检查已指定的 RRU 端口。U-03 的文字要求单独判断。若绘图字段明确为空且规则适用，须有可见的 `"NULL"`，通用 text_placeholder 提醒本身不能判错。两端波长都有时按 BBP → RRU 顺序比对。不要用图上波长补值。只验选中范围，多个支持端口仅选一个时应核图数为 1。相同摘要行可复用，补查时使用当前图号。
+
+### MUX 选组
+
+一次目录验图在配对表后为每个目标输出一行 MUX。由所选端口的 SFP 波长决定，独立于图中标签、探测命令回显和其他图。按 files 中的图号和 bbp、rru 端口对应。没有唯一图号时保留该目标的波长预期，不能自行分配图。
+
+```text
+MUX {"files":["F1"],"bbp":"0-0-4-0","rru":"0-200-0-0","bbpNm":"1291","rruNm":null,"hasMux":true,"type":"TYPE_THREE","pairs":["1271-1331","1291-1351","1311-1371"],"source":"WAVE_LENGTH_MAP","matchRruNm":"1351"}
+```
+
+- `source=pair` 表示已知双端。20 nm 候选 TYPE_ONE、TYPE_TWO，60 nm 候选 TYPE_THREE、TYPE_FOUR。必须正向或反向命中组内的一对。实测不匹配时不再兜底。
+- 缺 RRU 波长时脚本按 WAVE_LENGTH_MAP 顺序取第一条匹配，不能统一优先 60 nm。上例的 1351 只参与选组。核对 RRU 端口、波长和 NULL 文字时仍以实际已知数据为准。
+- 按 `hasMux` 决定使用有 MUX 或无 MUX 规则。true 时 `pairs` 表示所选型号支持的完整三对波长，不代表要画三个 MUX。false 表示未匹配，null 表示 BBP 波长缺失或波长冲突、非法，不能按无 MUX 判定。仅无目录结果且用户直接提供波长时，可用 `python -B "<S>/scripts/determine_mux.py" 1271 1291 --json` 单独选组，缺 RRU 则省略第二个波长。
+- 即使已知合分波器型号，也只按审核规则确定哪些图元、布局、文字和事件应出现。
 
 同一张图可同时出现“合分波器或连接器”和“连接器”。先用本次选择的端口、可用波长和已审核规则定位适用节点，再逐个核对完整名称，不能做子串匹配或整图替换。“名称待确认”时按需合并查 `--only nodes,texts --fields kind,captionId,captionRefs,text,hidden`。图标名称、合分波器上的数字和隐藏文字均不能证明显示名称。
 

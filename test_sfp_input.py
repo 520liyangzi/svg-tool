@@ -62,6 +62,26 @@ class SfpInputTests(unittest.TestCase):
                 dict(port="1-2-3-7", wavelength=None, supportOtdr=False),
             ])
 
+    def test_invalid_module_wave_is_not_treated_as_missing_for_mux(self):
+        from test_parse_sfp_mml import ZH
+        for raw in ("broken", "129_100", "+129100"):
+            self.source.write_text(ZH.replace("127125", raw), encoding="utf-8")
+            with patch.object(sfp_input, "LOCAL_PARSER", self.root / "absent.py"):
+                rows = sfp_input.read_sfp(self.source)
+            self.assertTrue(rows[1]["invalidWavelength"])
+            self.assertIsNone(rows[1]["wavelength"])
+            self.assertNotIn(raw, str(rows))
+            self.assertNotIn("invalidWavelength", rows[2])  # the original NULL
+
+    def test_wave_alias_order_does_not_hide_measured_or_conflicting_values(self):
+        for aliases in (dict(wavelength=None, waveLength=1291), dict(waveLength=1291, wavelength=None),
+                        dict(wavelength=None, wavelengthNm="1291 nm"), dict(waveLength=1291, wave=1291)):
+            record, = sfp_input.normalize([dict(port="0-0-1-0", **aliases)])
+            self.assertEqual(record["wavelength"], "1291")
+        conflict, = sfp_input.normalize([dict(port="0-0-1-0", waveLength=1291, wavelength=1331)])
+        self.assertIsNone(conflict["wavelength"])
+        self.assertTrue(conflict["waveConflict"])
+
     def test_bad_dynamic_reply_cannot_produce_a_partial_inventory(self):
         from test_parse_sfp_mml import ZH
         with patch.object(sfp_input, "LOCAL_PARSER", self.root / "absent.py"):

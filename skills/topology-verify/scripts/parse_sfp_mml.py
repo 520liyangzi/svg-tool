@@ -29,6 +29,7 @@ COLUMNS = {
     "function":   ("功能是否支持",   "function support"),
 }
 ADDRESS = ("cabinet", "subrack", "slot", "port")
+EMPTY_WAVES = ("", "NULL", "N/A", "-", "--")
 
 
 def is_header(line):
@@ -122,6 +123,12 @@ def parse_dsp_sfp(text, *, strict=False):
             continue
         record = build_record(fields, index)
         if record is not None:
+            # Standalone output keeps its three fields. Verification must distinguish
+            # malformed input from an absent peer before applying the MUX fallback.
+            if strict and index["wavelength"] is not None:
+                raw_wave = fields[index["wavelength"]].strip()
+                if raw_wave.upper() not in EMPTY_WAVES and not re.fullmatch(r"[0-9]+", raw_wave):
+                    record["invalidWavelength"] = True
             records.append(record)
     if strict and not row_count:
         raise ValueError("DSP SFP 未识别到端口数据或明确的零条结果")

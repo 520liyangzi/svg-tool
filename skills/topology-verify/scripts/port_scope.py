@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from typing import NamedTuple, Optional
 
+from determine_mux import mux_selection, unknown_mux
 from port_evidence import extract_port
 from sfp_input import port_id
 from verify_svg import dumps
@@ -16,7 +17,12 @@ class Target(NamedTuple):
 def index_ports(rows):
     """Assign a stable number per unique address. Never assign endpoint roles here."""
     observed = defaultdict(list)
+    invalid_waves, conflicting_waves = set(), set()
     for row in rows:
+        if row.get("invalidWavelength"):
+            invalid_waves.add(row["port"])
+        if row.get("waveConflict"):
+            conflicting_waves.add(row["port"])
         pair = (row["supportOtdr"], row["wavelength"])
         if pair not in observed[row["port"]]:
             observed[row["port"]].append(pair)
@@ -25,6 +31,8 @@ def index_ports(rows):
         flag, wave = zip(*observations)
         index[port] = dict(support=flag[0] if len(set(flag)) == 1 else None,
                            wave=wave[0] if len(set(wave)) == 1 else None,
+                           waveConflict=len(set(wave)) > 1 or port in conflicting_waves,
+                           invalidWave=port in invalid_waves,
                            conflicts=observations if len(observations) > 1 else [])
     return index
 
@@ -35,6 +43,10 @@ def inventory(index, images):
         values = [f"P{pos}", port, facts["support"], facts["wave"]]
         if facts["conflicts"]:
             values.append(facts["conflicts"])
+        if facts["invalidWave"]:
+            values.append("波长格式异常")
+        if facts["waveConflict"] and not facts["conflicts"]:
+            values.append("波长冲突")
         yield dumps(values)
     yield "SVG [编号,文件名]"
     for ref, path in images.items():
@@ -46,7 +58,7 @@ def single_target(index, images):
     candidates = [key for key, row in index.items() if row["support"] is not False]
     if len(images) == 1 and len(candidates) == 1:
         key = candidates[0]
-        if index[key]["support"] is True and not index[key]["conflicts"]:
+        if index[key]["support"] is True and not index[key]["conflicts"] and not index[key]["waveConflict"]:
             return Target(key, None, next(iter(images)))
     return None
 
@@ -124,6 +136,17 @@ def _compare_side(seen, role, port, wave, issues):
     return [seen["port"], seen["wavelength"], seen["evidence"]]
 
 
+def _mux_evidence(index, bbp, rru, wave, peer_wave):
+    """Only normalized SFP values may select a MUX, never the SVG labels."""
+    for role, port, value in (("BBP", bbp, wave), ("RRU", rru, peer_wave)):
+        facts = index.get(port, {})
+        if facts.get("waveConflict"):
+            return unknown_mux(role + " 波长冲突")
+        if facts.get("invalidWave") or (value and not value.isdecimal()):
+            return unknown_mux(role + " 波长必须为整数 nm")
+    return mux_selection(wave, peer_wave)
+
+
 def compare_ports(index, records, targets):
     """Scope missing/duplicate checks to selected BBPs, never to all SFP entries."""
     pinned = {t.image for t in targets if t.image}
@@ -134,6 +157,7 @@ def compare_ports(index, records, targets):
         if ref not in pinned:
             candidates[bbps[ref]["port"]].append(ref)
     lines, pair_rows, drawings, matched, layers = [], [], [], {}, []
+    mux_rows = []
     scoped = set()
     supported = unknown = 0
     for target in targets:
@@ -163,6 +187,9 @@ def compare_ports(index, records, targets):
             matched[bbp] = refs[0]
         lines.append(dumps([bbp, capable, wave, refs, issues]))
         pair_rows.append(dumps([bbp, rru, [wave, peer_wave], refs, peer_issues]))
+        mux = _mux_evidence(index, bbp, rru, wave, peer_wave)
+        mux_rows.append("MUX " + dumps(dict(files=refs, bbp=bbp, rru=rru, bbpNm=wave,
+                                             rruNm=peer_wave, **mux)))
         for item in refs:
             record = records[item]
             errors = []
@@ -183,6 +210,7 @@ def compare_ports(index, records, targets):
     lines[:0] = [counts, "SFP [BBP,支持OTDR,波长(nm),图号,问题]"]
     lines.append("配对 [BBP,RRU,SFP波长对[BBP,RRU](nm),图号,问题]")
     lines.extend(pair_rows)
+    lines.extend(mux_rows)
     absent = sorted({t.rru for t in targets if t.rru and t.rru not in index})
     if absent:
         lines.append("SFP 未查询到的对端（仅已知端口）" + dumps(absent))

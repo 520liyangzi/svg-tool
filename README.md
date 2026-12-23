@@ -158,7 +158,7 @@ python -B skills/topology-verify/scripts/review_plan.py --kb "D:\OTDR\rules.md" 
 
 ### OTDR 多端口目录验收
 
-给 CodeAgent 一个目录，放一份 DSP SFP、一份 DSP OPTPATHQUALITYDET 和本次要验的 SVG。指定端口后可直接验图。只给文件时先列出端口和图号，配对由你提供，工具不会猜测或主动追问。
+给 CodeAgent 一个目录，放一份 DSP SFP、一份 DSP OPTPATHQUALITYDET 和本次要验的 SVG。指定端口后可直接验图。只给文件时，AI 先展示 DSP SFP 的端口、波长和图号，再请你选择要验证的 BBP 和 RRU。可只选 BBP，也可一次给多组配对。
 
 > 请验证 D:\OTDR\case01。a.txt 是 DSP SFP，b.txt 是 DSP OPTPATHQUALITYDET。只验 BBP 0-0-4-0 对应 RRU 0-200-0-0 的这张图，按知识库核对。
 
@@ -187,7 +187,25 @@ python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp a
 
 **RRU 波长可选。** 上例即使 SFP 只列出 BBP，仍会核对图中两个端口、BBP 的 1291 nm 和上下行链路。RRU 不在清单或波长为 null 时，跳过数值比对。若已确认绘图字段为空且 U-03 适用，仍需核对可见的 `"NULL"`。仅凭 SFP 缺少对端记录不能推定该字段为空。两端波长均已知时分别比对。连接器名称按可用波长和审核过的绘图规则判断，命中彩光命名规则时应完整显示“合分波器或连接器”。
 
-**未指定端口**　单图、单份光路输入、SFP 去重后只有一个明确支持 OTDR 的端口，且该端口无冲突、其他端口均明确不支持时，直接验图。报告标明唯一候选，不推断 RRU。多图、多候选或能力不明时仅列清单。
+**合分波器选组**　选口后自动调用 [determine_mux.py](skills/topology-verify/scripts/determine_mux.py)。每个目标在验图摘要里有一行 `MUX`，包括图号、两端地址、SFP 波长、`hasMux`、型号和该型号支持的三对波长。多图即使共用一份探测数据，也按所选端口分别判断。AI 按每张图的结果和审核规则核对图元、位置、名称及事件。
+
+| BBP / nm | RRU / nm | 选组结果 | 依据 |
+|---|---|---|---|
+| 1271 | 1291 | TYPE_ONE | 双端命中 1271-1291，支持反向 |
+| 1291 | 缺失 | TYPE_THREE | 按映射表补 1351，仅用于选组 |
+| 1471 | 缺失 | TYPE_TWO | 按映射表优先补 1491 |
+| 1271 | 1311 | 无 MUX | 双端已知，未命中，不再补值 |
+
+`source=pair` 使用双端实测值，`source=WAVE_LENGTH_MAP` 按配置顺序取首个包含 BBP 波长的配对。`matchRruNm` 是选组时使用的对端值。缺失时原始 `rruNm` 仍为 null，不能用于推断 RRU 端口或替代 U-03 的文字判断。没有匹配组时 `hasMux=false`。BBP 缺波长、波长冲突或不符合整数 nm 要求时 `hasMux=null`，按 reason 标注依赖项待确认。
+
+以下命令只用于单独核查选组。默认输出波长组，带 `--json` 输出匹配依据。
+
+```bash
+python -B skills/topology-verify/scripts/determine_mux.py 1271 1291
+python -B skills/topology-verify/scripts/determine_mux.py 1291 --json
+```
+
+**命令行自动选择**　直接运行目录命令且没有指定选口或 `--inventory` 时，单图、单份光路输入、SFP 去重后只有一个明确支持 OTDR 的端口，且该端口无冲突、其他端口均明确不支持时，直接验图。报告标明唯一候选，不推断 RRU。多图、多候选或能力不明时仅列清单。
 
 **端口来源**　OPTPATH 的端口表、JSON 顶层 bbpInfo 和命令回显单独标示，MML 附行号。命令回显只作参考。自动选择时若表格或 JSON 与候选口不一致，仍检查端口和 SVG，暂不绑定探测结果。已指定目标时按约定共用一份光路探测。若确认唯一候选也能跨口使用本次探测，在原目录命令加 `--shared`，差异仍保留。
 

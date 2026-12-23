@@ -145,7 +145,9 @@ def paginate(lines):
     # Reserve the absolute script path so NEXT works from the caller's directory.
     budget = MAX_SUMMARY - 180 - min(len(str(Path(__file__).resolve()).encode()), 1800)
     for line in page_rows(lines, budget - 270):
-        if line.startswith(("SFP [", "配对 [", "SVG [", "分层 [", "[F")) or line in (
+        if line.startswith("MUX {"):
+            context = ""
+        elif line.startswith(("SFP [", "配对 [", "SVG [", "分层 [", "[F")) or line in (
                 "downlinkNodes", "uplinkNodes", "downlinkDiagnosis", "uplinkDiagnosis"):
             context = line
         if page and len((page + "\n" + line).encode()) > budget:
@@ -215,7 +217,7 @@ def verify(folder, *, sfp=None, optical=None, resume=None, pairs=(), port=None, 
 
 
 def main():
-    p = argparse.ArgumentParser(description="按指定范围验图。单图且唯一支持端口自动验图，其余列清单",
+    p = argparse.ArgumentParser(description="按指定端口验图并选择 MUX。先选口用 --inventory，单图唯一支持口默认自动验图",
                                 epilog="翻页只用 --page TOKEN 2。按清单选图用 --resume TOKEN --port P1 F1")
     p.add_argument("folder", nargs="?", type=Path)
     p.add_argument("--sfp", type=Path, help="用户指定的 DSP SFP 文件，支持相对验图目录的路径")

@@ -13,6 +13,7 @@ RESOURCES = ("SKILL.md", "references/svg-tool.md", "scripts/scan.py",
              "scripts/parse_opt_path_mml.py", "scripts/parse_sfp_mml.py", "scripts/otdr_routes.py",
              "scripts/verify_case.py", "scripts/case_files.py", "scripts/optpath_ports.py",
              "scripts/sfp_input.py", "scripts/port_evidence.py", "scripts/port_scope.py",
+             "scripts/determine_mux.py",
              "scripts/verify_svg.py", "scripts/detail_pages.py", "scripts/event_hosts.py",
              "scripts/review_plan.py", "references/parallel-review.md", "agents/openai.yaml")
 # Keep a fixed allowlist. Never ship templates/topology.html, user data or history.

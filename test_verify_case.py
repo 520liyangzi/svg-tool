@@ -75,6 +75,79 @@ class CaseTests(unittest.TestCase):
             body += self.run_cli("--page", token, str(n)).split("\n", 2)[2]
         return token, body
 
+    @staticmethod
+    def mux_rows(report):
+        return [json.loads(line[4:]) for line in report.splitlines() if line.startswith("MUX ")]
+
+    def test_installed_mux_uses_selected_sfp_pair_and_reuses_inventory(self):
+        self.scripts = install(self.root / "test agent" / "skills") / "scripts"
+        self.assertTrue((self.scripts / "determine_mux.py").is_file())
+        self.sfp.unlink()
+        self.draw("one.svg", 1, wave=1331)  # The drawing must never select its own expected MUX.
+        (self.folder / "sfp.txt").write_text(
+            "DSP SFP;\nRETCODE = 0\n柜号  框号  槽号  端口号  在位状态  波长  功能是否支持\n"
+            "0  0  1  1  在位  129100  光路质量探测功能:支持\n"
+            "0  64  1  1  在位  127100  光路质量探测功能:不支持\n"
+            "0  64  1  2  在位  135100  NULL\n(结果个数 = 3)\n", encoding="utf-8")
+        token, menu = self.summary("--inventory")
+        self.assertFalse(self.mux_rows(menu))
+        for peer, wave, kind, group in [
+                ("P2", "1271", "TYPE_ONE", ["1271-1291", "1311-1331", "1351-1371"]),
+                ("P3", "1351", "TYPE_THREE", ["1271-1331", "1291-1351", "1311-1371"])]:
+            _, body = self.collect(self.run_cli("--resume", token, "--pair", "P1", peer, "F1"))
+            mux, = self.mux_rows(body)
+            self.assertEqual((mux["files"], mux["bbpNm"], mux["rruNm"]), (["F1"], "1291", wave))
+            self.assertIs(mux["hasMux"], True)
+            self.assertEqual((mux["type"], mux["pairs"], mux["source"]), (kind, group, "pair"))
+            self.assertIn("波长不符，预期 1291 nm", body)
+
+    def test_mux_fallback_cannot_change_rru_or_use_an_unselected_peer(self):
+        self.draw("one.svg", 1)
+        self.ports((1, 1291, True))
+        for args in ((), ("--port", "P1"), ("--pair", "P1", "0-200-0-0")):
+            _, body = self.summary(*args)
+            mux, = self.mux_rows(body)
+            self.assertEqual((mux["type"], mux["matchRruNm"], mux["source"]),
+                             ("TYPE_THREE", "1351", "WAVE_LENGTH_MAP"))
+            self.assertIsNone(mux["rruNm"])
+            self.assertEqual(mux["rru"], "0-200-0-0" if "--pair" in args else None)
+            self.assertIn('["1291",null]', body)
+            self.assertNotIn("RRU 波长不符", body)
+
+    def test_one_shared_measurement_keeps_independent_mux_groups_by_file(self):
+        rows = []
+        for i, (left, right) in enumerate(((1511, 1571), (1271, 1311), (1471, None)), 1):
+            rows += [dict(port=f"0-0-1-{i}", wavelength=left, supportOtdr=True),
+                     dict(port=f"0-64-1-{i}", wavelength=right, supportOtdr=False)]
+            self.draw(f"{4-i}.svg", i, left)
+        self.sfp.write_text(json.dumps(rows), encoding="utf-8")
+        _, body = self.summary(*pairs(1, 2, 3))
+        self.assertEqual(body.count("Nodes fields="), 1)
+        mux = {r["files"][0]: r for r in self.mux_rows(body)}
+        self.assertEqual(mux["F3"]["type"], "TYPE_FOUR")
+        self.assertEqual(mux["F2"]["pairs"], [])
+        self.assertIs(mux["F2"]["hasMux"], False)
+        self.assertEqual(mux["F2"]["matchRruNm"], "1311")
+        self.assertEqual((mux["F1"]["type"], mux["F1"]["matchRruNm"]), ("TYPE_TWO", "1491"))
+        _, selected = self.summary(*pairs(2))
+        self.assertEqual(self.mux_rows(selected), [mux["F2"]])
+
+    def test_invalid_or_conflicting_measurements_are_not_empty_peer_waves(self):
+        self.draw("one.svg", 1)
+        for left, peers in [(None, [1291]), (1271, ["bad"]), (1271, [1291.25]), (1271, [1291, 1331])]:
+            rows = [dict(port="0-0-1-1", wavelength=left, supportOtdr=True)]
+            rows.extend(dict(port="0-64-1-1", wavelength=w, supportOtdr=False) for w in peers)
+            self.sfp.write_text(json.dumps(rows), encoding="utf-8")
+            _, body = self.summary(*pairs(1))
+            mux, = self.mux_rows(body)
+            self.assertIsNone(mux["hasMux"])
+            self.assertEqual(mux["pairs"], [])
+            for key in ("source", "matchRruNm", "type"):
+                self.assertIsNone(mux[key])
+            self.assertIn("reason", mux)
+            self.assertNotIn("WAVE_LENGTH_MAP", body)
+            self.assertIn("[F1] OTDR", body)
+
     def test_port_not_file_order_or_wavelength_and_batched_evidence(self):
         self.draw("0-0-1-1.svg", 2)
         self.draw("z.svg", 1)
