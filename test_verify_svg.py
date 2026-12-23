@@ -87,6 +87,39 @@ class VerifySvgTests(unittest.TestCase):
                      "EV001[S1]+EV002[A0]", "EV003[S0]+EV004[A0]", "EV005[S0]+EV006[A1]"):
             self.assertIn(item, body)
 
+    def test_connector_caption_uses_visible_text_not_template_or_last_match(self):
+        original = OTDR.read_text(encoding="utf-8")
+        caption = '<text x="354" y="49">连接器</text>'
+        combined = caption.replace("连接器", "合分波器或连接器")
+        hidden = combined.replace("<text ", '<text display="none" ')
+        path = self.work / "connector.svg"
+        for template, replacement, expected in (
+                ("connector", combined, "合分波器或连接器"),
+                ("mux", caption, "连接器"),
+                ("connector", caption + hidden, "连接器"),
+                ("connector", hidden, None),
+                ("mux", caption.replace("连接器", "1331"), None),
+                ("connector", caption + combined, None)):
+            with self.subTest(template=template, replacement=replacement):
+                xml = original.replace(caption, replacement).replace(
+                    'data-icon="connector_demo"', f'data-icon="{template}_demo"', 1)
+                path.write_text(xml, encoding="utf-8")
+                token, summary = self.summary(path)
+                down = next(s for s in summary.splitlines() if s.startswith("下行链路"))
+                node = self.details(token, "N03", "--only", "nodes",
+                                    "--fields", "kind,captionId,title")["F1"]["nodes"]["N03"]
+                self.assertEqual(node["kind"], template)
+                if expected:
+                    self.assertEqual(node["title"], expected)
+                    self.assertEqual(node["captionId"], "T004")
+                    self.assertIn(f"{expected}(损耗过大)[T004]", down)
+                else:
+                    self.assertIsNone(node["captionId"])
+                    self.assertIn("名称待确认", down)
+                    self.assertNotIn("连接器", down)
+                if hidden in replacement:
+                    self.assertIn("!=合分波器或连接器", summary)
+
     def test_non_boolean_switches_are_not_reported_as_false(self):
         xml = OTDR.read_text(encoding="utf-8")
         path = self.work / "switches.svg"

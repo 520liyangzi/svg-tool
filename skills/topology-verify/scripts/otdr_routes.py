@@ -161,7 +161,8 @@ def read_graph(doc, catalog, group=None, *, data=None):
               state=r["state"], bbox=list(map(num, r["bbox"])), hidden=r["hidden"],
               instance=r.get("instance"), path=r["path"])
     for r in data["texts"]:
-        text_map[r["uid"]] = dict(text=r["text"], anchor=r["anchor"], group=r["group_uid"], path=r["path"])
+        text_map[r["uid"]] = dict(text=r["text"], anchor=r["anchor"], group=r["group_uid"],
+                                  hidden=r.get("hidden", False), path=r["path"])
     for r in data["links"]:
         if not r["start"] or not r["end"]:
             raise ValueError("缺连线端点，无法判定方向")
@@ -210,11 +211,8 @@ def read_graph(doc, catalog, group=None, *, data=None):
 
     def device(icon, kind):
         ids = nearby_text(icon["uid"])
-        title = {"bbp":"BBP", "rru":"RRU", "mux":"合分波器或连接器", "connector":"连接器"}[kind]
-        for t in labels(ids):
-            if "连接器" in t or "合分波器" in t:
-                title = t
-        return node(kind, title, [icon], ids)
+        # An icon identifies the device kind, not its wavelength-dependent caption.
+        return node(kind, kind.upper(), [icon], ids)
 
     left, right = device(anchors[0], "bbp"), device(anchors[-1], "rru")
     for port in ports:
@@ -311,6 +309,25 @@ def read_graph(doc, catalog, group=None, *, data=None):
                     n["lengthM"] = num(sum(seg))
         route["sequence"] = [n["id"] for n in route["sequence"]]
 
+    # Only visible, unambiguous text is evidence of a connector name. In particular
+    # a mux can show wavelengths without any caption. Do not synthesize one.
+    caption_owners = defaultdict(set)
+    devices = [n for n in nodes.values() if n["kind"] in ("mux", "connector")]
+    for n in devices:
+        n["captionRefs"] = [uid for uid in n["texts"]
+                            if not text_map[uid]["hidden"]
+                            and re.search("连接器|合分波器", text_map[uid]["text"])]
+        for uid in n["captionRefs"]:
+            caption_owners[uid].add(n["id"])
+    for n in devices:
+        refs = n["captionRefs"]
+        if len(refs) == 1 and len(caption_owners[refs[0]]) == 1:
+            n["title"] = text_map[refs[0]]["text"]
+            n["captionId"] = refs[0]
+        else:
+            n["title"] = n["kind"] + "图元[名称待确认]"
+            n["captionId"] = None
+
     owners = defaultdict(list)
     for ev in data["events"]:
         if ev["type"]!="button":
@@ -399,7 +416,8 @@ def description(n, direction=None):
         if faults:
             info.append(faults)
         return "F("+ "，".join(info)+")"
-    return n["title"]+("("+faults+")" if faults else "")
+    caption = "[" + n["captionId"] + "]" if n.get("captionId") else ""
+    return n["title"]+("("+faults+")" if faults else "")+caption
 
 
 def table_text(t):
@@ -439,6 +457,10 @@ def switch_flag(event):
 def ai_text(d, brief=False):
     def coords(box):
         return ",".join(str(num(x)) for x in box)
+    def text_field(uid):
+        item = d["texts"][uid]
+        return uid + ("!" if item.get("hidden") else "") + "=" + item["text"]
+
     lines=[] if brief else [d["file"]+" | 图按 BBP→RRU，诊断按发端起算"]
     lines.extend(headline(d, brief))
     counts=d["counts"]
@@ -460,7 +482,7 @@ def ai_text(d, brief=False):
             if not brief:
                 parts.append("/".join(map(str,n["segmentM"]))+"m")
         else:
-            parts.extend(t+"="+d["texts"][t]["text"] for t in n["texts"])
+            parts.extend(text_field(t) for t in n["texts"])
         shown.update(n["texts"])
         for k in n["icons"]:
             i=d["icons"][k]
@@ -486,7 +508,7 @@ def ai_text(d, brief=False):
     if brief:
         lines.extend("待核 "+text for text in d["notes"])
     lines.extend(geometry)
-    extras = [k+"="+v["text"] for k,v in d["texts"].items() if k not in shown]
+    extras = [text_field(k) for k in d["texts"] if k not in shown]
     if extras:
         lines.append("其他文本 "+" ".join(extras))
     used = {key for n in d["nodes"].values() for key in n["events"]} | set(d["buttons"])

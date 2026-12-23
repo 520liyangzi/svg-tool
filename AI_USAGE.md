@@ -1,6 +1,6 @@
 # 供内网 CodeAgent 使用
 
-按审核过的规则验收时，直接遵循 [topology-verify](skills/topology-verify/SKILL.md)。用户提供 OTDR 目录时直接执行一次 `python -B skills/topology-verify/scripts/verify_case.py "<目录>"`，按 DSP SFP 核对每个支持探测的 BBP 端口及波长，光路明细只核对已绑定图。单独提供 DSP OPTPATHQUALITYDET 时，把文件路径直接交给脚本。业务事实只取本次解析 JSON 的 retCode、downlinkNodes、uplinkNodes、downlinkDiagnosis 和 uplinkDiagnosis，禁止从实图补预期。先按规则推导链路，再用 verify_svg.py 的摘要核对。仅有差异或规则所需字段缺失时才合并编号，使用同一快照一次补查。验收默认不查 Java，只有复杂坐标且已获许可时可以查看对应计算方法。
+按审核过的规则验收时，直接遵循 [topology-verify](skills/topology-verify/SKILL.md)。用户提供 OTDR 目录时直接执行一次 `python -B skills/topology-verify/scripts/verify_case.py "<目录>"`，按 DSP SFP 核对每个支持探测的 BBP 端口及波长，所有支持且唯一匹配的端口默认共用本次探测结果。预期链路只推导一次，按每个端口的 SFP 波长和审核规则核对连接器名称，不能把 MML 节点类型当作所有图的固定文案。单独提供 DSP OPTPATHQUALITYDET 时，把文件路径直接交给脚本。业务事实只取本次解析 JSON 的 retCode、downlinkNodes、uplinkNodes、downlinkDiagnosis 和 uplinkDiagnosis，禁止从实图补预期。先按规则推导链路，再用 verify_svg.py 的摘要核对。仅有差异或规则所需字段缺失时才合并编号，使用同一快照一次补查。验收默认不查 Java，只有复杂坐标且已获许可时可以查看对应计算方法。
 
 ## 手动排查
 

@@ -40,9 +40,10 @@ class CaseTests(unittest.TestCase):
             dict(port=f"0-0-1-{i}", wavelength=w, supportOtdr=ok, unused="PRIVATE")
             for i, w, ok in rows]}), encoding="utf-8")
 
-    def draw(self, file, pn, wave=1331):
+    def draw(self, file, pn, wave=1331, connector="连接器"):
         svg = (DEMO / "actual.svg").read_text(encoding="utf-8")
         svg = svg.replace(">BBP</text>", f">BBP 0-0-1-{pn} {wave}nm</text>")
+        svg = svg.replace(">连接器</text>", f">{connector}</text>")
         (self.folder / file).write_text(svg, encoding="utf-8")
 
     def run_cli(self, *args, details=False, expected=0):
@@ -71,12 +72,15 @@ class CaseTests(unittest.TestCase):
         self.command(":CN=0, SRN=0,SN=1,PN=01")
         token, body = self.summary()
         self.assertIn("唯一匹配 2", body)
-        self.assertIn("命令端口 0-0-1-1 → F2", body)
+        self.assertIn('["0-0-1-1",true,"1331",["F2"],[]]', body)
+        self.assertIn('["0-0-1-2",true,"1331",["F1"],[]]', body)
+        self.assertIn("共用", body)
+        self.assertIn('[F1] OTDR', body)
         self.assertIn('[F2] OTDR', body)
-        self.assertNotIn('[F1] OTDR', body)
         self.assertIn('EV001[S1]', body)
         self.assertIn('下行链路', body)
-        self.assertIn('[2,"下行","连接器","损耗过大",85,"-42.0","3.8"]', body)
+        self.assertEqual(body.count('[2,"下行","连接器","损耗过大",85,"-42.0","3.8"]'), 1)
+        self.assertEqual(body.count('[2,"上行","连接器","正常",155,"-43.0","0.3"]'), 1)
         self.assertIn('["0-0-1-3",false,"1351",[],[]]', body)
         detail = self.run_cli("--details", token, "F1:N01", "F2:N01", "--only", "texts",
                               "--fields", "text", "--max-bytes", "3800", details=True)
@@ -84,21 +88,53 @@ class CaseTests(unittest.TestCase):
         self.assertIn("BBP 0-0-1-2", detail)
         self.assertIn("BBP 0-0-1-1", detail)
         snapshot, = self.cache.glob("*.json")
-        for hidden in ("PRIVATE", "HISTORY", "DSP OPTPATHQUALITYDET;"):
+        for hidden in ("PRIVATE", "HISTORY", "DSP OPTPATHQUALITYDET:"):
             self.assertNotIn(hidden, snapshot.read_text(encoding="utf-8"))
         self.ports((2, 1310, True))
         self.assertIn("已变化", self.run_cli("--page", token, "1", expected=2))
         self.assertIn("已变化", self.run_cli("--details", token, "F1:N01", details=True, expected=2))
 
-    def test_no_automatic_broadcast_and_explicit_scope(self):
-        self.draw("a.svg", 1)
+    def test_shared_nodes_preserve_per_port_labels_and_sfp_wavelength(self):
+        # The same displayed wave must not overwrite either SFP fact or the SVG labels.
+        self.ports((1, 1331, True), (2, 1351, True))
+        self.draw("a.svg", 1, 1351, "合分波器或连接器")
         self.draw("b.svg", 2, 1351)
         _, result = self.summary()
-        self.assertIn('未绑定', result)
+        self.assertIn('["0-0-1-1",true,"1331",["F1"],[]]', result)
+        self.assertIn('["0-0-1-2",true,"1351",["F2"],[]]', result)
         self.assertIn('波长不符，预期 1331 nm', result)
-        self.assertNotIn("损耗过大", result)
+        self.assertEqual(result.count("Nodes fields="), 1)
+        self.assertIn("[F1] OTDR", result)
+        self.assertIn("[F2] OTDR", result)
+        first, second = result.split('[F1] OTDR', 1)[1].split('[F2] OTDR', 1)
+        self.assertIn("合分波器或连接器", first)
+        self.assertIn("连接器", second)
+        self.assertNotIn("合分波器或连接器", second)
+
+    def test_only_identical_rows_are_reused(self):
+        self.ports((1, 1331, True), (2, 1351, True), (3, 1351, True))
+        self.draw("a.svg", 1)
+        self.draw("b.svg", 2, 1351, "合分波器或连接器")
+        self.draw("c.svg", 3, 1351)
+        changed = self.folder / "c.svg"
+        changed.write_text(changed.read_text(encoding="utf-8").replace(
+            '"defaultShow":true', '"defaultShow":false'), encoding="utf-8")
+        _, result = self.summary()
+        first, more = result.split('[F2] OTDR', 1)
+        second, third = more.split('[F3] OTDR', 1)
+        self.assertIn("EV001[S1]", first)
+        self.assertIn("同 F1", second)
+        self.assertIn("T004=合分波器或连接器", second)
+        self.assertIn("T008=合分波器或连接器", second)
+        self.assertIn("EV001[S0]", third)
+
+    def test_shared_alias_and_explicit_scope_override_echo(self):
+        self.draw("a.svg", 1)
+        self.draw("b.svg", 2)
+        self.command(':BBPINFO="0-0-1-1"')
         _, result = self.summary("--port", "0-0-1-2")
         self.assertIn('指定端口 0-0-1-2 → F2', result)
+        self.assertIn('[F2] OTDR', result)
         self.assertNotIn('[F1] OTDR', result)
         _, result = self.summary("--shared")
         self.assertEqual(result.count("Nodes fields="), 1)
@@ -120,14 +156,26 @@ class CaseTests(unittest.TestCase):
         self.assertNotIn("缺图", result)
         self.assertIn("同端口重复图", result)
 
+    def test_only_supported_ports_with_unambiguous_images_share_measurement(self):
+        for name, pn in (("a", 1), ("b", 1), ("c", 2), ("d", 3), ("e", 4)):
+            self.draw(name + ".svg", pn)
+        _, result = self.summary()
+        self.assertIn("[F3] OTDR", result)
+        for ref in ("F1", "F2", "F4", "F5"):
+            self.assertNotIn(f"[{ref}] OTDR", result)
+        _, result = self.summary("--port", "0-0-1-3")
+        self.assertNotIn("Nodes fields=", result)
+
     def test_conflicting_capability_and_wavelength_missing(self):
         self.draw("a.svg", 1)
+        self.draw("b.svg", 2)
         self.ports((1, None, True), (2, 1310, True), (2, 1310, False), (3, 1550, None))
         result = self.run_cli(self.folder, "--no-cache")
         self.assertIn("预期波长待确认", result)
         self.assertIn("SFP 记录冲突", result)
         self.assertIn("能力待确认 2", result)
-        self.assertIn("未绑定", result)
+        self.assertIn("[F1] OTDR", result)
+        self.assertNotIn("[F2] OTDR", result)
         self.assertFalse(list(self.cache.iterdir()))
 
     def test_no_images_and_failed_measurement(self):
@@ -142,20 +190,21 @@ class CaseTests(unittest.TestCase):
         self.assertIn("唯一匹配 1", result)
         self.assertNotIn("下行链路", result)
 
-    def test_partial_or_conflicting_target_cannot_route_by_unique_port(self):
+    def test_command_header_cannot_narrow_shared_scope(self):
         self.draw("a.svg", 1)
-        self.ports((1, 1331, True))
+        self.draw("b.svg", 2)
         for query in (":CN=0,SRN=0,SN=1,PN=1a", ":SRN=0,SN=1,PN=9", ":BBPINFO=0-0-1-2"):
-            self.command(query)
-            result = self.run_cli(self.folder)
-            self.assertIn("未绑定", result)
-            self.assertNotIn("下行链路", result)
-        self.command(':BBPINFO="0-0-1-1"')
-        self.assertIn("冲突", self.run_cli(self.folder, "--port", "0-0-1-2"))
+            with self.subTest(query=query):
+                self.command(query)
+                _, result = self.summary()
+                self.assertIn("[F1] OTDR", result)
+                self.assertIn("[F2] OTDR", result)
+                self.assertEqual(result.count("Nodes fields="), 1)
 
     def test_standalone_two_mml_one_script_call_across_pages(self):
         self.scripts = install(self.root / "独立 Agent" / "skills") / "scripts"
         self.draw("a.svg", 1)
+        self.draw("b.svg", 2)
         self.sfp.unlink()
         (self.folder / "one.mml").write_text("DSP SFP;\nRETCODE = 0\nPRIVATE", encoding="utf-8")
         parser = self.scripts / "parse_sfp_mml.py"
@@ -164,11 +213,13 @@ from pathlib import Path
 assert Path(sys.argv[1]).name == "one.mml"
 with Path('calls').open('a') as stream:
     stream.write('1')
-print(json.dumps([dict(cn=0,srn=0,sn=1,pn=i,wavelength=1331,otdr=(i==1)) for i in range(150)]))
+print(json.dumps([dict(cn=0,srn=0,sn=1,pn=i,wavelength=1331,otdr=(i in (1,2))) for i in range(150)]))
 """, encoding="utf-8")
         token, result = self.summary()
         self.assertIn('["0-0-1-149",false', result)
-        self.assertIn("唯一支持端口 0-0-1-1 → F1", result)
+        self.assertIn("[F1] OTDR", result)
+        self.assertIn("[F2] OTDR", result)
+        self.assertEqual(result.count("Nodes fields="), 1)
         self.assertIn("下行链路", result)
         self.assertIn("PAGE 2/", self.run_cli("--page", token, "2"))
         self.assertEqual((self.scripts / "calls").read_text(), "1")

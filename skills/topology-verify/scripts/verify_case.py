@@ -13,34 +13,6 @@ from sfp_input import port_id, read_sfp
 from verify_svg import MAX_SUMMARY, bounded, dumps, inspect_files, load_snapshot, save_snapshot, stamp
 
 
-def command_port(text):
-    """Only use the command line for routing. Never mine result tables for port IDs."""
-    header = re.split(r"\bRETCODE\s*=", text, maxsplit=1, flags=re.I)[0]
-    matches = re.findall(r"(?im)^\s*DSP[ \t]+OPTPATHQUALITYDET[ \t]*[:：]([^;\r\n]*)", header)
-    if not matches:
-        return None
-    if len(matches) != 1:
-        raise ValueError("光路命令不唯一，无法绑定端口")
-    params = {}
-    for k, value in re.findall(r"\b(CN|SRN|SN|PN|PORT|BBPINFO)\s*=\s*([^,，]*)", matches[0], re.I):
-        if k.upper() in params:
-            raise ValueError("光路命令中端口参数重复")
-        value = value.strip()
-        if len(value) >= 2 and value[0] in "'\"" and value[-1] == value[0]:
-            value = value[1:-1]
-        params[k.upper()] = value
-    keys = ("CN", "SRN", "SN", "PN")
-    candidates = [params[k] for k in ("BBPINFO", "PORT") if k in params]
-    if any(k in params for k in keys):
-        candidates.append("-".join(params.get(k, "") for k in keys))
-    found = set(map(port_id, candidates))
-    if None in found:
-        raise ValueError("命令中的端口参数不完整或格式无效")
-    if len(found) > 1:
-        raise ValueError("光路命令中端口参数不一致")
-    return next(iter(found), None)
-
-
 def compare_ports(ports, records):
     """Keep SFP expectations independent from the images, including missing graphs."""
     sfp = defaultdict(list)
@@ -102,22 +74,7 @@ def compare_ports(ports, records):
         checks = Counter(c["code"] for c in record["tables"]["checks"].values())
         lines.append(dumps([ref, record["file"], record["mode"], seen["port"], seen["wavelength"],
                             seen["evidence"], seen["issues"], checks]))
-    return lines, matched, expected, unknown
-
-
-def bind(matched, expected, unknown, command, port, shared):
-    if shared:
-        return list(matched.values()), "按明确指定共用"
-    if port and command and port != command:
-        return [], f"指定端口 {port} 与光路命令 {command} 冲突"
-    target = port or command
-    reason = "指定端口" if port else "命令端口"
-    if not target and len(expected) == 1 and not unknown:
-        target = next(iter(expected))
-        reason = "唯一支持端口"
-    if not target:
-        return [], "端口归属待确认" if expected or unknown else "无支持端口"
-    return ([matched[target]] if target in matched else []), f"{reason} {target}"
+    return lines, matched
 
 
 def optical_lines(facts, issues):
@@ -136,31 +93,65 @@ def optical_lines(facts, issues):
         yield "解析提示 " + dumps(issues)
 
 
-def build_report(files, port=None, shared=False):
+def drawing_lines(refs, records, summaries):
+    """Only reuse identical displayed rows. Keep every file's label and port differences."""
+    summaries = dict(zip(records, summaries))
+    base_ref, base = None, None
+    for ref in refs:
+        summary = summaries[ref]
+        short = bounded(summary, MAX_SUMMARY - 128)
+        header, *rows = short.splitlines()
+        if records[ref]["mode"] == "OTDR" and short == summary:
+            if base is None:
+                base_ref, base = ref, rows
+            elif len(rows) == len(base):
+                # Avoid implying that different bindings, templates or hidden details match.
+                changes = []
+                for old, new in zip(base, rows):
+                    if old == new:
+                        continue
+                    key = re.match(r"(?:下行链路|上行链路|共用图线|方向待定|N[0-9]+ T[0-9]+=)", new)
+                    if not key or not old.startswith(key[0]):
+                        break
+                    changes.append(new)
+                else:
+                    yield header
+                    yield f"其余摘要行同 {base_ref}" if changes else f"摘要行同 {base_ref}"
+                    yield from changes
+                    continue
+        yield header
+        yield from rows
+
+
+def build_report(files, port=None):
     ports = read_sfp(files["sfp"])
     text = files["optical"].read_text(encoding="utf-8-sig")
     issues = {}
     try:
         facts = parse(text, issues=issues)
-        command = None if text.lstrip().startswith(("{", "[")) else command_port(text)
     except ValueError as exc:
         facts, error = None, str(exc)
     summaries, records = inspect_files(files["images"], None, tolerate_bad_svg=True)
-    lines, matched, expected, unknown = compare_ports(ports, records)
+    lines, matched = compare_ports(ports, records)
     refs, reason = [], ""
     if facts is None:
         reason = "解析失败，" + error
     elif facts["retCode"] not in (0, None):
         reason = "查询失败 retCode=" + str(facts["retCode"])
+    elif port:
+        reason = f"指定端口 {port}"
+        refs = [matched[port]] if port in matched else []
     else:
-        refs, reason = bind(matched, expected, unknown, command, port, shared)
+        # The single configured result applies to every eligible, unambiguous diagram.
+        # A port in the command echo is not a filter for this set.
+        eligible = set(matched.values())
+        refs = [ref for ref in records if ref in eligible]
+        reason = "共用本次链路" if refs else "无唯一匹配的支持端口"
     lines.insert(1, f"OPTPATHQUALITYDET {reason} → " + (",".join(refs) or "未绑定，不套用链路"))
     if refs:
         lines.extend(optical_lines(facts, issues))
-        # Keep the route and event summary. Large drawings can still use --details.
-        for ref, summary in zip(records, summaries):
-            if ref in refs:
-                lines.extend(bounded(summary, MAX_SUMMARY - 128).splitlines())
+        lines.append("名称按各端口的 SFP 波长和已审规则核对，T 编号为图中文字。")
+        lines.extend(drawing_lines(refs, records, summaries))
     return lines, records
 
 
@@ -187,12 +178,12 @@ def render_page(token, pages, number):
     return f"SNAPSHOT {token}\nPAGE {number}/{len(pages)}\n" + pages[number-1]
 
 
-def verify(folder, port=None, shared=False, cache=True):
+def verify(folder, port=None, cache=True):
     directory = Path(folder).expanduser().resolve()
     version = stamp(directory)
     files = discover(directory)
     inputs = {str(directory): version, **{str(files[k]): stamp(files[k]) for k in ("sfp", "optical")}}
-    lines, records = build_report(files, port, shared)
+    lines, records = build_report(files, port)
     if any(stamp(Path(path)) != v for path, v in inputs.items()):
         raise ValueError("读取期间目录输入发生变化，请重新验图")
     if not cache:
@@ -206,8 +197,8 @@ def main():
     p = argparse.ArgumentParser(description="核对同一目录的 DSP SFP、DSP OPTPATHQUALITYDET 和多张 SVG")
     p.add_argument("folder", nargs="?", type=Path)
     mode = p.add_mutually_exclusive_group()
-    mode.add_argument("--port", help="明确指定探测端口，格式为柜-框-槽-端口")
-    mode.add_argument("--shared", action="store_true", help="已确认多个端口共用同一份光路明细")
+    mode.add_argument("--port", help="仅核对此端口的链路，仍检查所有端口和波长")
+    mode.add_argument("--shared", action="store_true", help="兼容旧命令，默认所有匹配的支持端口共用一份光路明细")
     mode.add_argument("--page", nargs=2, metavar=("TOKEN", "N"), help="读取同次目录验证的第 N 页")
     p.add_argument("--no-cache", action="store_true", help="仅返回首轮节选，不写临时快照")
     args = p.parse_args()
@@ -221,7 +212,7 @@ def main():
             snapshot = load_snapshot(token, include_case=True)
             print(render_page(token, snapshot.get("case", {}).get("pages", []), int(n)))
         else:
-            print(verify(args.folder, port_id(args.port), args.shared, not args.no_cache))
+            print(verify(args.folder, port_id(args.port), cache=not args.no_cache))
     except (OSError, ValueError, RuntimeError, OverflowError) as exc:
         print(dumps({"error": str(exc)}), file=sys.stderr)
         return 2
