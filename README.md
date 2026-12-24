@@ -136,6 +136,31 @@ Windows 默认安装到 `%USERPROFILE%\.agents\skills\topology-verify`，其他�
 
 **核对演示**　[MML 回显](examples/verify/result.mml.txt) 和 [JSON](examples/verify/input.json) 是等价的合成输入，任选其一。[演示规则](examples/verify/rules.md) 仅用于这组样本。对 [before.svg](examples/before.svg) 应有 7 条规则通过。对 [after.svg](examples/after.svg) 应定位到 R07，P1 提示使用了合并损耗 2.36 dB，而规则要求单点损耗 1.12 dB。
 
+### OTDR 批量盲测和断点续跑
+
+本地已有上百条用例时，请直接使用 [AI 批量提示词](AI_USAGE.md)。默认只测数据组装，跳过重新选口和原始 MML 解析。
+
+| 文件 | 内容 |
+| --- | --- |
+| `cases.json` | 之前的 cases 数组格式。每例 name 唯一，端口和探测时间可相同 |
+| `responses.json` | 以 name 为键，值为该例完整的实际响应数组。也可按 `<name>/response.json` 分别放置，每例二选一 |
+| `<name>/actual.svg` | 仅同时验图时使用 |
+| `expectations.json` | 可选，单独保存自检答案，如 `{"A":[],"B":["D-02"],"C":["D-04","N-01"]}` |
+
+编号示例中 A 预期通过，B 应发现 D-02，C 应发现两个问题。未标注的案例仍验收，不参与命中率统计。不要把自检结论写进业务字段。判断的是程序是否正确处理了输入，出现光纤故障等业务数据本身不算验收失败。
+
+工具自动按案例数和数据量切批，默认每批最多 10 例或 64 KiB，单个超大案例保持完整。每个工作者连续核对多批，复用知识库。报告包含案例索引、原始证据链接、组装与绘图的判定和错误定位。AI 给出业务判定，脚本负责分批、覆盖检查与汇总。仅执行 prepare 不会调用模型。
+
+需要手动跟踪进度时可用以下命令。运行前准备新的输出路径。`rules.json` 是由 AI 从已审规则提取的编号清单，如 `{"assembly":["D-01","D-02"]}`。省略 --rules 时不检查漏掉的规则编号。
+
+```bash
+python -B skills/topology-verify/scripts/verify_batch.py prepare "D:\OTDR\cases" --out "D:\OTDR\run01" --kb "D:\OTDR\assembly.md" --rules "D:\OTDR\rules.json"
+python -B skills/topology-verify/scripts/verify_batch.py status "D:\OTDR\run01"
+python -B skills/topology-verify/scripts/verify_batch.py finish "D:\OTDR\run01" --expectations "D:\OTDR\cases\expectations.json"
+```
+
+准备后由 CodeAgent 根据 [分批作答约定](skills/topology-verify/references/batch-review.md)核对 todo 并写入 answers。中断时先运行 status，仅补待办。判定完成后才运行 finish 核对答案，不能把预期失败命中当成业务通过。没有预期答案时省略 --expectations。原始输入、知识库或编号清单变化时使用新输出目录。
+
 ### OTDR 多项规则并行验收
 
 用支持 SubAgent 的 CodeAgent 验图时，主任务在一份结果快照上并行分配以下四组。单图和多图使用同样的分工，避免每张图都重复加载知识库。只查一类规则时直接执行。
@@ -158,7 +183,7 @@ python -B skills/topology-verify/scripts/review_plan.py --kb "D:\OTDR\rules.md" 
 
 ### OTDR 多端口目录验收
 
-可以直接使用[两种验收提示词](AI_USAGE.md)。已有测试输入时，把 `cases.json` 与每个案例的真实响应数组交给 CodeAgent 即可校验组装。单个 case 的 DOWN 和 UP 都在同一数组中，按 probeType 定位方向。多个 case 共用相同端口和探测时间时，提供 case 名和响应文件的对应关系。例如 `A/response.json`、`A/actual.svg` 对应 name 为 A 的案例。只测组装可省略 SVG。
+可以直接使用[验收提示词](AI_USAGE.md)。已有测试输入时，把 `cases.json` 与每个案例的真实响应数组交给 CodeAgent 即可校验组装。单个 case 的 DOWN 和 UP 都在同一数组中，按 probeType 定位方向。多个 case 共用相同端口和探测时间时，提供 case 名和响应文件的对应关系。例如 `A/response.json`、`A/actual.svg` 对应 name 为 A 的案例。只测组装可省略 SVG。
 
 原始回显模式先列清单。选好后导出这一轮的数据组装输入，使用新的本地报告目录。例如下面两条命令（替换 TOKEN、探测时间和文件路径）。
 
