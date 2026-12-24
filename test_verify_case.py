@@ -84,6 +84,114 @@ class CaseTests(unittest.TestCase):
     def baseline_rows(report):
         return [json.loads(line[9:]) for line in report.splitlines() if line.startswith("BASELINE ")]
 
+    def test_export_selected_case_from_installed_inventory(self):
+        self.scripts = install(self.root / "test agent" / "skills") / "scripts"
+        self.draw("a.svg", 1)
+        self.draw("b.svg", 2)
+        with self.opt.open("a", encoding="utf-8") as stream:
+            stream.write("本次下行光路质量探测诊断结果分析\n下行节点2损耗过大\n(结果个数 = 1)\n"
+                         "本次上行光路质量探测诊断结果分析\n上行节点1反射过强\n(结果个数 = 1)\n")
+        output = self.root / "选中的 cases.json"
+        token, _ = self.summary("--inventory")
+        when = "2026-03-21 19:36:43"
+        self.collect(self.run_cli("--resume", token, "--pair", "P1", "0-64-1-1", "F1",
+                                  "--detect-time", when, "--export-cases", output))
+        raw = output.read_text(encoding="utf-8")
+        for hidden in ("HISTORY", "PRIVATE"):
+            self.assertNotIn(hidden, raw)
+        case, = json.loads(raw)["cases"]
+        self.assertTrue(case["name"])
+        self.assertEqual((case["chainType"], case["detectTime"]), ("CHAIN", when))
+        self.assertEqual(case["bbp"], dict(cn=0, srn=0, sn=1, port=1, wavelength="1331", isOtdr=True))
+        self.assertEqual(case["rru"], dict(cn=0, srn=64, sn=1, port=1, wavelength="1271", isOtdr=False))
+        self.assertNotIn("baseline", case)
+        self.assertEqual(case["down"][1], dict(nodeNumber=2, nodeType="连接器", faultType="损耗过大",
+                                              distance=85, reflectivity="-42.0", loss="3.8"))
+        self.assertEqual([node["distance"] for node in case["up"]], [0, 155, 240])
+        self.assertNotIn("type", case["up"][0])
+        self.assertEqual(case["downDiag"], ["下行节点2损耗过大"])
+        self.assertEqual(case["upDiag"], ["上行节点1反射过强"])
+
+    def test_export_baseline_downlink_only(self):
+        self.draw("a.svg", 1)
+        down = self.opt.read_text(encoding="utf-8").split("本次上行")[0]
+        self.opt.write_text(down + "本次下行光路质量探测诊断结果分析\n节点2损耗过大\n(结果个数 = 1)\n",
+                            encoding="utf-8")
+        (self.folder / "baseline.json").write_text(json.dumps({"LineInfo": [baseline_line(255, 255, 85, 155)]}))
+        output = self.root / "cases.json"
+        self.summary(*pairs(1), "--detect-time", "2026-03-21 19:36:43", "--export-cases", output)
+        case, = json.loads(output.read_text(encoding="utf-8"))["cases"]
+        self.assertEqual([row["type"] for row in case["baseline"]],
+                         ["BBP", "FIBER", "CONNECTOR", "FIBER", "RRU"])
+        self.assertEqual(len(case["down"]), 3)
+        self.assertEqual(case["downDiag"], ["节点2损耗过大"])
+        self.assertTrue({"up", "upDiag"}.isdisjoint(case))
+
+    def test_export_explicit_baseline_without_optpath_on_resume(self):
+        self.draw("a.svg", 1)
+        self.opt.unlink()
+        (self.folder / "baseline.json").write_text(json.dumps({
+            "LineInfo": [baseline_line(255, 7, 85), baseline_line(7, 255, 155)]}))
+        output = self.root / "cases.json"
+        token, _ = self.summary("--inventory", "--no-optpath")
+        self.collect(self.run_cli("--resume", token, *pairs(1), "--detect-time", "2026-03-21 19:36:43",
+                                  "--export-cases", output))
+        case, = json.loads(output.read_text(encoding="utf-8"))["cases"]
+        self.assertEqual(case["baseline"][2], {"type": "MUX", "length": 0})
+        self.assertTrue({"down", "downDiag", "up", "upDiag"}.isdisjoint(case))
+
+    def test_export_refuses_to_overwrite_existing_file(self):
+        self.draw("a.svg", 1)
+        output = self.root / "cases.json"
+        output.write_bytes(b"previous output")
+        self.run_cli(self.folder, *pairs(1), "--detect-time", "2026-03-21 19:36:43",
+                     "--export-cases", output, expected=2)
+        self.assertEqual(output.read_bytes(), b"previous output")
+
+    def test_case_time_held_from_inventory_and_unknown_rru_not_inferred(self):
+        output = self.root / "cases.json"
+        when = "2026-03-21 19:36:43"
+        token, _ = self.summary("--inventory", "--detect-time", when)
+        args = ("--resume", token, "--pair", "P1", "0-180-0-0", "--case-name", "A",
+                "--export-cases", output)
+        self.run_cli(*args, "--detect-time", "2026-03-21 18:36:43", expected=2)
+        self.assertFalse(output.exists())
+        _, body = self.collect(self.run_cli(*args))
+        case, = json.loads(output.read_text(encoding="utf-8"))["cases"]
+        self.assertEqual((case["name"], case["detectTime"]), ("A", when))
+        self.assertIsNone(case["rru"]["wavelength"])
+        self.assertIsNone(case["rru"]["isOtdr"])
+        self.assertIn("WAVE_LENGTH_MAP", body)
+
+    def test_export_distinguishes_malformed_direction_from_explicitly_absent(self):
+        output = self.root / "cases.json"
+        self.opt.write_text("DSP OPTPATHQUALITYDET;\nRETCODE = 0\n本次下行光路质量探测详细信息\n"
+                            "1  连接器  正常  12  NULL  NULL\n(结果个数 = 2)\n"
+                            "本次上行光路质量探测详细信息\n(结果个数 = 0)\n", encoding="utf-8")
+        _, body = self.summary(*pairs(1), "--export-cases", output)
+        case, = json.loads(output.read_text(encoding="utf-8"))["cases"]
+        self.assertIsNone(case["down"])
+        self.assertEqual(case["up"], [])
+        self.assertIsNone(case["detectTime"])
+        self.assertIn("解析提示", body)
+
+    def test_failed_optpath_cannot_be_exported_as_a_no_mml_case(self):
+        output = self.root / "cases.json"
+        self.opt.write_text("DSP OPTPATHQUALITYDET;\nRETCODE = 1\n", encoding="utf-8")
+        _, body = self.summary(*pairs(1), "--export-cases", output)
+        self.assertIn("未导出", body)
+        self.assertFalse(output.exists())
+
+    def test_same_measurement_can_export_two_selected_cases(self):
+        self.draw("a.svg", 1)
+        self.draw("b.svg", 2)
+        output = self.root / "cases.json"
+        self.summary(*pairs(2, 1), "--export-cases", output)
+        first, second = json.loads(output.read_text(encoding="utf-8"))["cases"]
+        self.assertNotEqual(first["name"], second["name"])
+        self.assertEqual((first["bbp"]["port"], second["bbp"]["port"]), (2, 1))
+        self.assertEqual(first["down"], second["down"])
+
     def test_installed_baseline_survives_selection_and_invalidates_stale_evidence(self):
         self.scripts = install(self.root / "test agent" / "skills") / "scripts"
         self.draw("a.svg", 1)

@@ -68,6 +68,31 @@ class CaseFilesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "OPTPATHQUALITYDET"):
             discover(self.folder)
 
+    def test_explicitly_absent_optpath_never_reuses_old_measurements(self):
+        sfp = self.write("ports.txt", "DSP SFP;")
+        image = self.write("one.svg", "")
+        expected = dict(sfp=sfp, optical=None, images=[image])
+        self.assertEqual(discover(self.folder, no_optpath=True), expected)
+        baseline = self.write("baseline.json", '{"LineInfo":[]}')
+        self.write("old.txt", "DSP OPTPATHQUALITYDET;")
+        old = self.write("other.json", '{"downlinkNodes":[]}')
+        for selected in (None, sfp):
+            self.assertEqual(discover(self.folder, sfp=selected, no_optpath=True),
+                             dict(expected, baseline=baseline))
+        with self.assertRaisesRegex(ValueError, "--no-optpath"):
+            discover(self.folder, optical=old, no_optpath=True)
+
+    def test_processed_cases_do_not_replace_a_missing_input(self):
+        self.write("cases.json", '{"cases": [], "retCode": 0}')
+        self.write("sfp_optpath.json", '{"cases": []}')
+        with self.assertRaisesRegex(ValueError, "DSP SFP"):
+            discover(self.folder, no_optpath=True)
+        self.write("sfp.txt", "DSP SFP;")
+        with self.assertRaisesRegex(ValueError, "OPTPATHQUALITYDET"):
+            discover(self.folder)
+        self.write("other.mml", "DSP OPTPATHQUALITYDET;")
+        self.assertNotIn("baseline", discover(self.folder))
+
     def test_arbitrary_names_for_dynamic_information_and_parser_output(self):
         self.write("b.txt", "DSP OPTPATHQUALITYDET;")
         for name, value in (

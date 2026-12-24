@@ -2,21 +2,48 @@
 
 按审核过的规则验收时，直接遵循 [topology-verify](skills/topology-verify/SKILL.md)。
 
+## OTDR 验收提示词
+
+**完整验收，原始 MML 起步**
+
+```text
+请验证 <本地目录>。sfp.txt 是 DSP SFP，optpath.txt 是本次 DSP OPTPATHQUALITYDET，
+baseline.json 是基线，detectTime 为 <本次探测时间>。
+先列 SFP 的端口、OTDR 能力、波长和图号，让我选 BBP、RRU 与待验图。已指定的不用再问。
+把选中输入导出为 cases.json。<响应文件> 是本次实际数据组装输出，对应 <SVG 文件>。
+按 <数据组装知识库> 逐项对照每个 case 与实际响应数组。
+再以实际响应为绘图输入，按 <绘图知识库> 核对 SVG。上游差异和绘制错误分开记录。
+给我一份按案例分节的本地报告，附两份原始 MML、基线、cases.json、实际响应数组和 SVG。
+分别列出正确项、错误项、待确认和不适用项，写清规则、预期、实际和证据位置。
+```
+
+**只看组装，已有 cases**
+
+```text
+只验证数据组装。输入是 cases.json，按 name 对应同名目录下的 response.json。
+使用我审核过的数据组装知识库。每个 case 对应整份实际响应数组，
+按 probeType 分方向并保留原始下标，不能按响应数组的顺序分配案例。
+按案例附输入和实际输出，列出正确项、错误项、待确认项和不适用项及字段证据。
+```
+
+按本次材料替换文件名。可写明“无基线”“本次没有探测回显”或“只选 BBP”。若各例使用相同端口与时间，请按文件或 case 名明确对应关系。详见[案例和报告格式](skills/topology-verify/references/case-review.md)。
+
 ## OTDR 默认并行
 
-完整验图按[并行分工](skills/topology-verify/references/parallel-review.md)执行。主任务只解析一次并推导 D 类预期。拿到验图结果快照后，同一轮调用宿主的子代理工具，按 P/C/L、F/N/M、B/U/T、E 四组并发验证。每组负责全部选中图，仅加载自己的规则正文、预期和摘要片段。不要先等第一组完成再派下一组。名额少时主任务同步承担余下规则，无法并发时按相同分组顺序核对。子任务不要再启动子代理。
+完整验图按[并行分工](skills/topology-verify/references/parallel-review.md)执行。主任务只解析一次，按案例用已审知识库核对组装。绘图组以实际响应为依据。拿到验图结果快照后，同一轮调用宿主的子代理工具，按 P/C/L、F/N/M、B/U/T、E 四组并发验证。每组负责全部选中图，仅加载自己的规则正文、预期和摘要片段。不要先等第一组完成再派下一组。名额少时主任务同步承担余下规则，无法并发时按相同分组顺序核对。子任务不要再启动子代理。
 
 单份长 Markdown 可用 `python -B skills/topology-verify/scripts/review_plan.py --kb "<规则.md>" --slots 3` 索引本组行号，实际子代理数按宿主能力填写。命令只生成计划。EX 仅作示例，Q 单列待确认，未定义章节不参与验收。最终检查缺项、重复及判定与证据冲突，只补查相关项。
 
 ## 输入与补查
 
-用户指定回显文件时，直接运行 `python -B skills/topology-verify/scripts/verify_case.py "<目录>" --sfp "<SFP 文件>" --optpath "<光路探测文件>"`，不要再猜文件类型。未指定的输入可省略对应参数，交给脚本自动识别。命令已内置中英文 DSP SFP 解析。仅从结果清单取端口、OTDR 能力和波长（nm），不重复换算。
+已有 cases 和响应时跳过回显入口。用户指定回显文件时，直接运行 `python -B skills/topology-verify/scripts/verify_case.py "<目录>" --sfp "<SFP 文件>" --optpath "<光路探测文件>"`，不要再猜文件类型。未指定的输入可省略对应参数，交给脚本自动识别。命令已内置中英文 DSP SFP 解析。仅从结果清单取端口、OTDR 能力和波长（nm），不重复换算。
 
+- 选口时追加 `--detect-time "2026-03-21 19:36:43" --export-cases "<新报告目录>/cases.json"`，时间换成本次值。仅在确认无探测结果时用 `--no-optpath` 替代 `--optpath 文件`。实际响应数组和 SVG 原件关联到本次报告。缺少实测输出时不得用预期冒充。
 - 有基线 JSON 时，首次目录命令加 `--baseline "<文件>"`。默认识别 `baseline.json`、`基线.json` 或 `otdr_baseline.json`。明确无基线时加 `--no-baseline`。选口后结果中的 `BASELINE` 只解析一次，长链按 `start` 拼到 `total`。一批图共用一份基线，不同基线分批验。单图独立模式可运行 `python -B skills/topology-verify/scripts/otdr_baseline_chain.py "<文件>" --report`。
 - 根据 `hasBaseline` 选择有基线或无基线的已审规则。null 时仅相关判断待确认，列明原因。并行组共享状态和必要的 `chain[i].type`、`length`、提示。`baselineLines` 可定位基线章节，按条款归属分派。基线中的 MUX 节点与按波长得出的 `hasMux` 独立。禁止根据其中一项补另一项。
 - 用户已给配对就在首次命令追加 `--pair 0-0-4-0 0-200-0-0`，多对可重复该参数。只给 BBP 时用 `--port 0-0-4-0`。两种参数都可以追加图号。
 - 未指定验图端口时首次加 `--inventory`，展示 SFP 端口和图号，一次询问选哪张图、哪个 BBP 和 RRU。可只选 BBP，不猜对端。只要清单时不提问。用户要求自动选唯一支持口时可省略 `--inventory`。用户随后指定时用 `verify_case.py --resume TOKEN --pair P1 0-200-0-0 F1` 继续。RRU 可直接用清单以外的完整地址。
-- 选口后脚本按目标输出 `MUX` 行。主任务把每张图对应的行交给并行组。按 `hasMux` 的 true / false 进入有 / 无 MUX 的已审规则，null 仅标明依赖项待确认。保留型号、三对波长和来源。`source=WAVE_LENGTH_MAP` 的 `matchRruNm` 是单端补值，只用于选组，不得覆盖实测值或作为 RRU 标签。不从 SVG 反推 MUX，不按共用链路复制 MUX。
+- 选口后脚本按目标输出 `MUX` 行。主任务把每张图对应的行交给并行组。按组装知识库检查 `hasMux` 及响应中的 `mux`，绘图时以实际传入的 `mux` 为准。值为 null 时仅标明依赖项待确认。保留型号、三对波长和来源。`source=WAVE_LENGTH_MAP` 的 `matchRruNm` 是单端补值，只用于选组，不得覆盖实测值或作为 RRU 标签。不从 SVG 反推 MUX，不按共用链路复制 MUX。
 - 两种阶段都按 NEXT 自动翻页，单独用 `verify_case.py --page TOKEN 2`，不能加 --resume。注明探测端口来源。自动选口遇表格或 JSON 端口冲突，仅查独立规则，不套用未绑定的探测。用户指定范围或明确确认共用后才跨口共用。命令回显只作提示。
 - GENERIC 依据分层组号、文字与图标核对 B/U，不猜上下行。坏事件按 C → EV → owner 及 host 字段定位，不能按坐标猜测。
 - RRU 无记录或波长为空时仍核对已知端口、BBP 波长与链路，跳过 RRU 波长数值比对。若 U-03 适用且已确认绘图字段为空，还需核对可见的 `NULL`。两端波长都有时分别核对。只验选定的图，共用一份探测结果，预期链路只推导一次。依据可用波长和已审核规则分别核对连接器名称。

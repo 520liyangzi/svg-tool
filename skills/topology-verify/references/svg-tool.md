@@ -4,6 +4,8 @@ V 为本技能 scripts/verify_svg.py 的绝对路径。TOKEN 为摘要首行的�
 
 ## 一个目录，多张图
 
+以下为原始回显模式。已有 cases 和实际响应数组时直接按[案例验收](case-review.md)处理，按实际绘图输入核对 SVG。组装预期不能覆盖响应字段。明确无本次探测才使用 `--no-optpath`。首次指定文件，选口时用 `--detect-time` 传入本次时间并用 `--export-cases` 导出本地组装输入。
+
 用户已说明文件用途时，将文件名或绝对路径传给 `--sfp` 和 `--optpath`。相对路径以验图目录为基准。两份都指定后会跳过回显自动识别，其他文本、日志及 JSON 可以留在原处。继续验图和翻页时只使用对应快照，不再传文件参数。指定文件找不到时说明缺少的文件，不自动替换。只有未指定的输入需要按命令头、表头或文件名识别。
 
 内置 `parse_sfp_mml.py` 支持中英文 DSP SFP 动态信息表，跳过不在位端口。原值只换算一次。可直接传入解析后的 JSON 数组，例如 `[{"cn-sn-rn-port":"0-0-4-0","waveLength":1291,"supportOtdr":true}]`。四段依次是柜、框、槽、端口，波长已为 nm。兼容旧版 port 和 wavelength 字段。禁止根据波长猜测 OTDR 能力。
@@ -34,7 +36,7 @@ MUX {"files":["F1"],"bbp":"0-0-4-0","rru":"0-200-0-0","bbpNm":"1291","rruNm":nul
 
 - `source=pair` 表示已知双端。20 nm 候选 TYPE_ONE、TYPE_TWO，60 nm 候选 TYPE_THREE、TYPE_FOUR。必须正向或反向命中组内的一对。实测不匹配时不再兜底。
 - 缺 RRU 波长时脚本按 WAVE_LENGTH_MAP 顺序取第一条匹配，不能统一优先 60 nm。上例的 1351 只参与选组。核对 RRU 端口、波长和 NULL 文字时仍以实际已知数据为准。
-- 按 `hasMux` 决定使用有 MUX 或无 MUX 规则。true 时 `pairs` 表示所选型号支持的完整三对波长，不代表要画三个 MUX。false 表示未匹配，null 表示 BBP 波长缺失或波长冲突、非法，不能按无 MUX 判定。仅无目录结果且用户直接提供波长时，可用 `python -B "<S>/scripts/determine_mux.py" 1271 1291 --json` 单独选组，缺 RRU 则省略第二个波长。
+- 按 `hasMux` 核对输入侧波长选组。已有实际响应时绘图阶段按响应中对应的 `mux` 和已审绘图规则选分支。true 时 `pairs` 表示所选型号支持的完整三对波长，不代表要画三个 MUX。false 表示未匹配，null 表示 BBP 波长缺失或波长冲突、非法，不能按无 MUX 判定。仅无目录结果且用户直接提供波长时，可用 `python -B "<S>/scripts/determine_mux.py" 1271 1291 --json` 单独选组，缺 RRU 则省略第二个波长。
 - 即使已知合分波器型号，也只按审核规则确定哪些图元、布局、文字和事件应出现。
 
 同一张图可同时出现“合分波器或连接器”和“连接器”。先用本次选择的端口、可用波长和已审核规则定位适用节点，再逐个核对完整名称，不能做子串匹配或整图替换。“名称待确认”时按需合并查 `--only nodes,texts --fields kind,captionId,captionRefs,text,hidden`。图标名称、合分波器上的数字和隐藏文字均不能证明显示名称。

@@ -1,4 +1,4 @@
 interface:
   display_name: "拓扑图静态验证"
-  short_description: "按审核规则核对拓扑 SVG，支持按目录批量验证 OTDR 端口、波长和链路"
-  default_prompt: "请用 $topology-verify 按已审核的绘图规则和原始业务数据验证指定的 SVG 或 OTDR 目录，给出覆盖情况、异常及待确认项。"
+  short_description: "按案例核对 OTDR 数据组装响应与 SVG，分阶段报告正确项、错误项和原始证据"
+  default_prompt: "请用 $topology-verify 先按数据组装知识库核对 cases 和实际响应数组，再按绘图知识库核对对应 SVG，附原始输入、两层 JSON、实图及逐项结论。"

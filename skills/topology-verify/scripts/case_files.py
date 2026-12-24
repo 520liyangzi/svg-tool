@@ -31,7 +31,7 @@ def _identify(path):
             return "sfp"
         if not isinstance(data, dict):
             data = {}
-        if "LineInfo" in data:
+        if "LineInfo" in data or "cases" in data:
             return None
         optical = bool({"downlinkNodes", "uplinkNodes", "downlinkDiagnosis",
                         "uplinkDiagnosis"} & data.keys())
@@ -88,10 +88,12 @@ def _identify(path):
     return "reply" if reply else None
 
 
-def discover(folder, *, sfp=None, optical=None, baseline=None, no_baseline=False):
+def discover(folder, *, sfp=None, optical=None, baseline=None, no_baseline=False, no_optpath=False):
     """Resolve explicit inputs relative to the SVG folder, never second-guess their roles."""
     found, replies, images, baselines = {}, [], [], []
     baseline_issue = None
+    if no_optpath and optical is not None:
+        raise ValueError("--optpath 和 --no-optpath 不能同时使用")
     try:
         directory = Path(folder).expanduser().resolve()
         if baseline is not None:
@@ -112,6 +114,9 @@ def discover(folder, *, sfp=None, optical=None, baseline=None, no_baseline=False
         explicit = set(found)
         if len(explicit) == 2 and found["sfp"].samefile(found["optical"]):
             raise ValueError("DSP SFP 和 DSP OPTPATHQUALITYDET 指定了同一文件，请分别指定")
+        if no_optpath:
+            # An explicitly absent measurement must never pick up a previous run.
+            explicit.add("optical")
         paths = directory.iterdir()
         for path in sorted(paths, key=lambda p: (p.name.casefold(), p.name)):
             if path.name.startswith(".") or path.is_symlink() or not path.is_file():
@@ -140,8 +145,8 @@ def discover(folder, *, sfp=None, optical=None, baseline=None, no_baseline=False
     except (OSError, RuntimeError):
         raise ValueError("无法读取验图目录或输入文件") from None
 
-    missing = [key for key in COMMANDS if key not in found]
-    if len(missing) == 1 and len(replies) == 1:
+    missing = [key for key in COMMANDS if key not in found and key not in explicit]
+    if not no_optpath and len(missing) == 1 and len(replies) == 1:
         found[missing[0]] = replies[0]
     elif missing:
         labels = "、".join(COMMANDS[key] for key in missing)
@@ -154,4 +159,6 @@ def discover(folder, *, sfp=None, optical=None, baseline=None, no_baseline=False
         found["baseline"] = baselines[0]
     if baseline_issue:
         found["baseline_issue"] = baseline_issue
+    if no_optpath:
+        found["optical"] = None
     return dict(found, images=images)

@@ -158,6 +158,19 @@ python -B skills/topology-verify/scripts/review_plan.py --kb "D:\OTDR\rules.md" 
 
 ### OTDR 多端口目录验收
 
+可以直接使用[两种验收提示词](AI_USAGE.md)。已有测试输入时，把 `cases.json` 与每个案例的真实响应数组交给 CodeAgent 即可校验组装。单个 case 的 DOWN 和 UP 都在同一数组中，按 probeType 定位方向。多个 case 共用相同端口和探测时间时，提供 case 名和响应文件的对应关系。例如 `A/response.json`、`A/actual.svg` 对应 name 为 A 的案例。只测组装可省略 SVG。
+
+原始回显模式先列清单。选好后导出这一轮的数据组装输入，使用新的本地报告目录。例如下面两条命令（替换 TOKEN、探测时间和文件路径）。
+
+```bash
+python -B skills/topology-verify/scripts/verify_case.py "D:\OTDR\case01" --sfp a.txt --optpath b.txt --inventory
+python -B skills/topology-verify/scripts/verify_case.py --resume TOKEN --pair P1 0-180-0-0 F1 --detect-time "2026-03-21 19:36:43" --case-name A --export-cases "D:\OTDR\report01\cases.json"
+```
+
+- 选口前后都可以传入本次时间，未提供时导出 null。链路类型默认为 CHAIN，可通过 `--chain-type` 指定。已有导出文件不会被覆盖。
+- 只提供下行时不补上行。明确没有探测回显时，首次命令用 `--no-optpath` 替换 `--optpath b.txt`，保留 SFP 和基线。查询失败不等于本次无探测。
+- 命令行负责解析和导出输入。CodeAgent 按[分阶段检查和报告要求](skills/topology-verify/references/case-review.md)对照组装知识库与绘图知识库，输出按案例分类的报告，附本地原始回显、两层 JSON、SVG、正确项和错误项。只有实图与响应时可单独验图。没有实际响应时不能判定组装通过。
+
 给 CodeAgent 一个目录，放一份 DSP SFP、一份 DSP OPTPATHQUALITYDET 和本次要验的 SVG。有基线时再放一份基线 JSON。指定端口后可直接验图。只给文件时，AI 先展示 DSP SFP 的端口、波长和图号，再请你选择要验证的 BBP 和 RRU。可只选 BBP，也可一次给多组配对。
 
 > 请验证 D:\OTDR\case01。a.txt 是 DSP SFP，b.txt 是 DSP OPTPATHQUALITYDET。line.json 是基线。只验 BBP 0-0-4-0 对应 RRU 0-200-0-0 的这张图，按知识库核对。
